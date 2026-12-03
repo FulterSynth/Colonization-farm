@@ -1,7 +1,7 @@
 /**
- * Chibi colonists drawn live every frame (they animate): big head, small body, thick ink outline.
- * Two passes: first every part is stroked fat in ink (the silhouette), then filled with thin lines,
- * which gives the bold outer contour of Flash-era characters.
+ * Chibi colonists drawn live every frame (they animate): big head, small body, a clean dark outline.
+ * Two passes: first every part is stroked in dark brown (the silhouette), then filled with fine lines,
+ * which gives the outer contour of Flash-era characters without the heavy sticker look.
  * Origin (0, 0) is between the feet; +y is down; design px.
  */
 import { INK, inkOf, shade, TAU } from './iso';
@@ -52,12 +52,15 @@ const PALETTES: Record<ColonistVariant, Palette> = {
 
 type Mode = 'ink' | 'fill';
 
-function part(ctx: Ctx, mode: Mode, fill: string, thin = 1.1): void {
+/** The characters' outline: a warm dark brown, a little softer than pure ink */
+const BODY_INK = '#3a2316';
+
+function part(ctx: Ctx, mode: Mode, fill: string, thin = 0.8): void {
   if (mode === 'ink') {
-    ctx.lineWidth = 4.2;
-    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.7;
+    ctx.strokeStyle = BODY_INK;
     ctx.stroke();
-    ctx.fillStyle = INK;
+    ctx.fillStyle = BODY_INK;
     ctx.fill();
   } else {
     ctx.fillStyle = fill;
@@ -471,8 +474,8 @@ export function drawSleepZs(ctx: Ctx, x: number, y: number, t: number): void {
     ctx.save();
     ctx.translate(zx, zy);
     ctx.scale(s, s);
-    ctx.lineWidth = 3.5;
-    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.8;
+    ctx.strokeStyle = BODY_INK;
     ctx.strokeText('Z', 0, 0);
     ctx.fillStyle = '#ffffff';
     ctx.fillText('Z', 0, 0);

@@ -1,9 +1,7 @@
 import {
-  Axe,
   Clock,
   Crown,
   Package,
-  Pickaxe,
   RotateCw,
   Shield,
   Sparkles,
@@ -38,11 +36,7 @@ import {
   STATION_MAX_PILES,
   WORKER_HARVEST_DURATION_MS,
 } from '../game/engine';
-import type {
-  FloatingPopup,
-  QueueBadgeProjection,
-  ResourceBarProjection,
-} from '../game/iso/IsoViewport';
+import type { FloatingPopup } from '../game/iso/IsoViewport';
 import type {
   ActiveModal,
   ActiveToolMode,
@@ -83,13 +77,6 @@ export const POPUP_TONE_COLOR: Record<string, string> = {
   warn: '#ff9a7a',
 };
 
-const RESOURCE_NAMES: Partial<Record<EntityKind, string>> = {
-  tree_palm: 'Пальма',
-  tree_oak: 'Дуб',
-  tree_pine: 'Сосна',
-  rock_boulder: 'Камінь',
-  rock_gold: 'Золота брила',
-};
 
 interface GameHudProps {
   state: ColonyState;
@@ -103,8 +90,6 @@ interface GameHudProps {
   growingPlotId: string | null;
   toast: string | null;
   popups: FloatingPopup[];
-  queueBadges: QueueBadgeProjection[];
-  resourceBars: ResourceBarProjection[];
   exportingZip: boolean;
   onSelectTool: (tool: ActiveToolMode) => void;
   onOpenModal: (modal: ActiveModal) => void;
@@ -143,8 +128,6 @@ export function GameHud({
   growingPlotId,
   toast,
   popups,
-  queueBadges,
-  resourceBars,
   exportingZip,
   onSelectTool,
   onOpenModal,
@@ -234,78 +217,6 @@ export function GameHud({
           {p.text}
         </div>
       ))}
-
-      {/* World-projected Queue Order Badges (visible ONLY when a specific worker station window is open!) */}
-      {queueBadges.map((b) => (
-        <div
-          key={b.entityId}
-          style={{ left: b.screenX, top: b.screenY }}
-          className="fixed -translate-x-1/2 -translate-y-1/2 flex flex-col items-center pointer-events-none"
-        >
-          <div
-            title={b.blocked ? 'Робітник не може сюди дійти' : undefined}
-            className={`px-2 py-0.5 rounded-full text-[12px] font-black leading-none border-2 shadow-[0_3px_8px_rgba(0,0,0,0.65)] ${
-              b.blocked
-                ? 'bg-gradient-to-b from-[#d9d4cc] to-[#9b948a] border-[#3a3530] text-[#2a2622]'
-                : b.role === 'lumberjack'
-                  ? 'bg-gradient-to-b from-[#ffdf59] to-[#d48b13] border-[#3d2105] text-[#291403]'
-                  : 'bg-gradient-to-b from-[#78ecff] to-[#1e8bb5] border-[#0a2f42] text-[#05202e]'
-            } ${b.active ? 'scale-110' : ''}`}
-          >
-            {b.blocked ? '⛔ ' : ''}#{b.order}
-          </div>
-        </div>
-      ))}
-
-      {/* Hit-point pips over trees and rocks: one pip per remaining hit, queued hits blink */}
-      {resourceBars.map((b) => {
-        const ent = island.entities.find((e) => e.id === b.entityId);
-        const name = ent ? RESOURCE_NAMES[ent.kind] : undefined;
-        const firstQueued = Math.max(0, b.hp - b.pending);
-        const wide = b.maxHp <= 2;
-        const ToolIcon = b.kind === 'tree' ? Axe : Pickaxe;
-        return (
-          <div
-            key={b.entityId}
-            style={{ left: b.screenX, top: b.screenY }}
-            className="fixed -translate-x-1/2 -translate-y-full flex flex-col items-center gap-1 pointer-events-none"
-          >
-            {b.hovered && name && (
-              <span className="toon-text-xs text-[11px] sm:text-xs leading-none whitespace-nowrap text-center">
-                {name}
-                <span className="block text-[10px] sm:text-[11px] opacity-90 mt-0.5">
-                  {b.order !== null
-                    ? `#${b.order} у черзі · клік: скасувати`
-                    : b.auto
-                      ? `${b.kind === 'tree' ? 'Рубає лісоруб' : 'Б\'є каменяр'} · клік: зробити першим`
-                      : b.kind === 'tree'
-                        ? 'Доручити лісорубу'
-                        : 'Доручити каменяру'}
-                </span>
-              </span>
-            )}
-            <div className={`res-hp ${b.pending > 0 ? 'res-hp-busy' : ''}`}>
-              <span className="res-hp-icon">
-                <ToolIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4" strokeWidth={3} />
-              </span>
-              {Array.from({ length: b.maxHp }, (_, i) => {
-                const alive = i < b.hp;
-                const queued = alive && i >= firstQueued;
-                const active = queued && i === b.hp - 1 && b.progress > 0;
-                const fill = !alive ? 0 : active ? Math.max(0, 1 - b.progress) : 1;
-                return (
-                  <span
-                    key={i}
-                    className={`res-hp-pip ${wide ? 'res-hp-pip-wide' : ''} ${queued ? 'res-hp-pip-queued' : ''}`}
-                  >
-                    <span className="res-hp-pip-fill" style={{ width: `${fill * 100}%` }} />
-                  </span>
-                );
-              })}
-            </div>
-          </div>
-        );
-      })}
 
       {/* ========================================================================
           TOP BAR — big level star + nameplate, chunky currency counters

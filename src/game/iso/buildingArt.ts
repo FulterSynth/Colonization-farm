@@ -518,18 +518,62 @@ function drawShed(pen: IsoPen, lx: number, lz: number, size: number, wall: strin
       const h = size / 2;
       const ctx = pen.ctx;
       pen.box(lx - h, lz - h, lx + h, lz + h, 0.04, 0.95, { top: shade(wall, 0.15), left: wall, right: shade(wall, -0.22) }, 1.3);
-      // plank / stone lines on the visible walls
+      // plank / stone courses on both visible walls
       const isStone = icon === 'pick';
+      const courses = isStone ? 4 : 6;
       ctx.save();
-      ctx.lineWidth = 0.9;
-      ctx.strokeStyle = isStone ? 'rgba(40,40,40,0.35)' : 'rgba(70,35,10,0.45)';
-      for (let k = 1; k < 5; k += 1) {
-        const y = 0.04 + (k / 5) * 0.91;
-        const a = pen.Pw(...(pen.w(lx - h, lz + h) as [number, number]), y);
-        const b = pen.Pw(...(pen.w(lx + h, lz + h) as [number, number]), y);
+      ctx.lineWidth = 0.8;
+      ctx.strokeStyle = isStone ? 'rgba(50,46,40,0.4)' : 'rgba(80,40,12,0.42)';
+      ctx.beginPath();
+      for (let k = 1; k < courses; k += 1) {
+        const y = 0.04 + (k / courses) * 0.91;
+        for (const [a0, a1] of [
+          [pen.P(lx - h, lz + h, y), pen.P(lx + h, lz + h, y)],
+          [pen.P(lx + h, lz - h, y), pen.P(lx + h, lz + h, y)],
+        ]) {
+          ctx.moveTo(a0[0], a0[1]);
+          ctx.lineTo(a1[0], a1[1]);
+        }
+        if (isStone) {
+          // staggered joints between the stones of each course
+          const y0 = 0.04 + ((k - 1) / courses) * 0.91;
+          for (let j = 1; j < 4; j += 1) {
+            const u = (j + (k % 2) * 0.5) / 4;
+            if (u >= 1) continue;
+            const ta = pen.P(lx - h + u * size, lz + h, y0);
+            const tb = pen.P(lx - h + u * size, lz + h, y);
+            const sa = pen.P(lx + h, lz - h + u * size, y0);
+            const sb = pen.P(lx + h, lz - h + u * size, y);
+            ctx.moveTo(ta[0], ta[1]);
+            ctx.lineTo(tb[0], tb[1]);
+            ctx.moveTo(sa[0], sa[1]);
+            ctx.lineTo(sb[0], sb[1]);
+          }
+        }
+      }
+      ctx.stroke();
+      // shade under the eaves along the top of both walls
+      for (const pts of [
+        [pen.P(lx - h, lz + h, 0.95), pen.P(lx + h, lz + h, 0.95), pen.P(lx + h, lz + h, 0.8), pen.P(lx - h, lz + h, 0.8)],
+        [pen.P(lx + h, lz - h, 0.95), pen.P(lx + h, lz + h, 0.95), pen.P(lx + h, lz + h, 0.8), pen.P(lx + h, lz - h, 0.8)],
+      ]) {
+        polyPath(ctx, pts);
+        ctx.fillStyle = 'rgba(40,20,5,0.22)';
+        ctx.fill();
+      }
+      // corner posts (timber) or corner stones
+      for (const [cx, cz] of [
+        [lx - h, lz + h],
+        [lx + h, lz + h],
+        [lx + h, lz - h],
+      ]) {
+        const a = pen.P(cx, cz, 0.04);
+        const b = pen.P(cx, cz, 0.95);
         ctx.beginPath();
         ctx.moveTo(a[0], a[1]);
         ctx.lineTo(b[0], b[1]);
+        ctx.lineWidth = isStone ? 2.4 : 2.6;
+        ctx.strokeStyle = isStone ? shade(wall, 0.18) : shade(wall, -0.32);
         ctx.stroke();
       }
       ctx.restore();
@@ -768,20 +812,6 @@ export function drawKitchen(ctx: Ctx, rot: RotationStep, status: KitchenStatus, 
         fillInk(ctx, '#ffd98a', '#3a2410', 1.2);
       }
       pen.gableRoof(-1.1, -1.1, 0.15, 0.05, 1.08, 1.72, true, '#d2452e', '#f6ead0', 1.4);
-      // roof tile lines
-      ctx.save();
-      ctx.lineWidth = 0.9;
-      ctx.strokeStyle = 'rgba(90,20,10,0.45)';
-      for (let k = 1; k < 4; k += 1) {
-        const u = k / 4;
-        const a = pen.P(-1.1, -0.525 + u * 0.575, 1.72 - u * 0.64);
-        const b = pen.P(0.15, -0.525 + u * 0.575, 1.72 - u * 0.64);
-        ctx.beginPath();
-        ctx.moveTo(a[0], a[1]);
-        ctx.lineTo(b[0], b[1]);
-        ctx.stroke();
-      }
-      ctx.restore();
       // chimney
       pen.cylinder(KITCHEN_CHIMNEY[0], KITCHEN_CHIMNEY[1], 0.12, 1.3, KITCHEN_CHIMNEY[2], '#8a8278', '#4a443e');
     },

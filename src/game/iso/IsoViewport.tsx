@@ -64,40 +64,6 @@ export interface FloatingPopup {
   tone: GameFeedbackEvent['tone'];
 }
 
-export interface QueueBadgeProjection {
-  entityId: string;
-  role: 'lumberjack' | 'miner';
-  order: number;
-  /** the helper is working on it right now */
-  active: boolean;
-  /** the helper cannot walk there (walled in) — it waits in the queue */
-  blocked: boolean;
-  hp: number;
-  maxHp: number;
-  size: ResourceSize;
-  screenX: number;
-  screenY: number;
-}
-
-/** Hit-points bar over a tree / rock that is damaged, being chopped or hovered */
-export interface ResourceBarProjection {
-  entityId: string;
-  kind: 'tree' | 'rock';
-  hp: number;
-  maxHp: number;
-  /** hits a helper still has ordered on it (all of its hp while it sits in a worker queue) */
-  pending: number;
-  /** 0..1 progress of the helper's current hit on it, 0 if none */
-  progress: number;
-  /** the player's order number for it, if ordered */
-  order: number | null;
-  /** a helper works on it right now on his own (not ordered) */
-  auto: boolean;
-  hovered: boolean;
-  screenX: number;
-  screenY: number;
-}
-
 export interface IslandViewportHandle {
   resetCamera: () => void;
   triggerFeedbackBurst: (events: GameFeedbackEvent[]) => void;
@@ -127,8 +93,6 @@ interface IslandViewportProps {
   onHeroTaskArrive?: (task: HeroQueuedTask) => void;
   onLockedCliffClick: () => void;
   onPopupsSpawn?: (popups: FloatingPopup[]) => void;
-  onQueueBadgesChange?: (badges: QueueBadgeProjection[]) => void;
-  onResourceBarsChange?: (bars: ResourceBarProjection[]) => void;
 }
 
 const RESOURCE_NAMES: Partial<Record<EntityKind, string>> = {
@@ -288,8 +252,6 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
     onHeroTaskArrive,
     onLockedCliffClick,
     onPopupsSpawn,
-    onQueueBadgesChange,
-    onResourceBarsChange,
   },
   ref,
 ) {
@@ -322,8 +284,6 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
     onHeroTaskArrive,
     onLockedCliffClick,
     onPopupsSpawn,
-    onQueueBadgesChange,
-    onResourceBarsChange,
   });
   callbacksRef.current = {
     onRotateBuild,
@@ -334,8 +294,6 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
     onHeroTaskArrive,
     onLockedCliffClick,
     onPopupsSpawn,
-    onQueueBadgesChange,
-    onResourceBarsChange,
   };
 
   const apiRef = useRef<{
@@ -707,15 +665,8 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
       wz: number;
     }
     let plates: PlateInfo[] = [];
-    let htmlOverlaysCleared = false;
 
     function collectPlates(): void {
-      if (!htmlOverlaysCleared) {
-        // the HUD used to draw these as HTML; the canvas draws them now
-        callbacksRef.current.onQueueBadgesChange?.([]);
-        callbacksRef.current.onResourceBarsChange?.([]);
-        htmlOverlaysCleared = true;
-      }
       const island = stateRef.current.islands[stateRef.current.activeIsland];
       const queuedIds = new Set<string>();
       const orderNo = new Map<string, number>();

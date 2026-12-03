@@ -161,9 +161,9 @@ export function shade(hex: string, f: number): string {
 /** Deep brown ink used for every outline */
 export const INK = '#2a1708';
 
-/** Outline colour for a fill: a dark, slightly tinted version of it */
+/** Outline colour for a fill: a darker shade of the same colour, warmed a little towards the ink */
 export function inkOf(hex: string): string {
-  return mixHex(hex, INK, 0.78);
+  return mixHex(shade(hex, -0.55), INK, 0.3);
 }
 
 export function smoothstep(e0: number, e1: number, x: number): number {

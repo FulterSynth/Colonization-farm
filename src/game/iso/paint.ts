@@ -1,7 +1,7 @@
 /**
  * Small vector drawing kit for the Flash-style art: outlined fills, wobbly blobs, iso boxes, roofs,
- * logs and cylinders, plus the sprite baker that turns a drawing into a cached bitmap with the thick
- * outer ink outline that 2010-era Flash games got from their glow filters.
+ * logs and cylinders, plus the sprite baker that turns a drawing into a cached bitmap with a thin
+ * outer outline in a dark shade of the picture's own colours, the way hand-inked Flash art looked.
  */
 import type { RotationStep } from '../types';
 import { HH, HW, INK, inkOf, isoX, isoY, shade, TAU, VH } from './iso';
@@ -129,7 +129,10 @@ export function starPath(ctx: Ctx, cx: number, cy: number, r1: number, r2: numbe
 // Fill + outline
 // ---------------------------------------------------------------------------------------------
 
-/** Fills the current path and outlines it with ink (or a given colour) */
+/** Inner lines are drawn this much thinner than the widths the art asks for: fine, hand-inked lines */
+export const LINE_K = 0.62;
+
+/** Fills the current path and outlines it with a darker shade of the fill (or a given colour) */
 export function fillInk(
   ctx: Ctx,
   fill: string | CanvasGradient | CanvasPattern,
@@ -139,7 +142,7 @@ export function fillInk(
   ctx.fillStyle = fill;
   ctx.fill();
   if (stroke !== '') {
-    ctx.lineWidth = lw;
+    ctx.lineWidth = lw * LINE_K;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     ctx.strokeStyle = stroke ?? (typeof fill === 'string' ? inkOf(fill) : INK);
@@ -161,12 +164,20 @@ export function strokeLine(ctx: Ctx, pts: Pt[], color: string, lw: number, smoot
   ctx.stroke();
 }
 
-/** Glossy white highlight blob, the shine every Flash object had */
+/** Soft painted highlight: a warm light that fades out at its edges (no hard white gloss spot) */
 export function shine(ctx: Ctx, x: number, y: number, rx: number, ry: number, alpha = 0.55, rot = -0.5): void {
+  const r = Math.max(0.01, rx * 1.35);
   ctx.save();
-  ctx.globalAlpha *= alpha;
-  ellipsePath(ctx, x, y, rx, ry, rot);
-  ctx.fillStyle = '#ffffff';
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.scale(1, Math.max(0.05, ry / rx));
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+  g.addColorStop(0, `rgba(255,252,236,${alpha * 0.85})`);
+  g.addColorStop(0.5, `rgba(255,252,236,${alpha * 0.4})`);
+  g.addColorStop(1, 'rgba(255,252,236,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, TAU);
   ctx.fill();
   ctx.restore();
 }
@@ -219,6 +230,109 @@ export function boxColors(base: string, topLift = 0.18, rightDark = 0.22): BoxCo
   return { top: shade(base, topLift), left: base, right: shade(base, -rightDark) };
 }
 
+function lerpPt(a: Pt, b: Pt, u: number): Pt {
+  return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+}
+
+/** Rows of staggered shingles on a roof slope given by its ridge edge r0-r1 and eave edge e0-e1 */
+function shingles(ctx: Ctx, r0: Pt, r1: Pt, e0: Pt, e1: Pt, base: string, rows: number, cols: number): void {
+  ctx.save();
+  polyPath(ctx, [r0, r1, e1, e0]);
+  ctx.clip();
+  // the slope catches more light up by the ridge
+  const g = ctx.createLinearGradient((r0[0] + r1[0]) / 2, (r0[1] + r1[1]) / 2, (e0[0] + e1[0]) / 2, (e0[1] + e1[1]) / 2);
+  g.addColorStop(0, 'rgba(255,240,210,0.16)');
+  g.addColorStop(1, 'rgba(40,16,0,0.14)');
+  ctx.fillStyle = g;
+  ctx.fill();
+  const dark = shade(base, -0.5);
+  const light = shade(base, 0.35);
+  ctx.beginPath();
+  for (let k = 1; k < rows; k += 1) {
+    const u = k / rows;
+    const a = lerpPt(r0, e0, u);
+    const b = lerpPt(r1, e1, u);
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
+  }
+  ctx.lineWidth = 0.9;
+  ctx.strokeStyle = dark;
+  ctx.globalAlpha = 0.5;
+  ctx.stroke();
+  ctx.beginPath();
+  for (let k = 0; k < rows; k += 1) {
+    const u0 = k / rows;
+    const u1 = (k + 1) / rows;
+    for (let j = 0; j <= cols; j += 1) {
+      const v = (j + (k % 2) * 0.5) / cols;
+      if (v <= 0.03 || v >= 0.97) continue;
+      const a = lerpPt(lerpPt(r0, r1, v), lerpPt(e0, e1, v), u0);
+      const b = lerpPt(lerpPt(r0, r1, v), lerpPt(e0, e1, v), u1);
+      ctx.moveTo(a[0], a[1]);
+      ctx.lineTo(b[0], b[1]);
+    }
+  }
+  ctx.lineWidth = 0.7;
+  ctx.globalAlpha = 0.35;
+  ctx.stroke();
+  // sun on the lower lip of each row
+  ctx.beginPath();
+  for (let k = 1; k <= rows; k += 1) {
+    const u = k / rows - 0.6 / rows;
+    const a = lerpPt(r0, e0, u);
+    const b = lerpPt(r1, e1, u);
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
+  }
+  ctx.lineWidth = 0.8;
+  ctx.strokeStyle = light;
+  ctx.globalAlpha = 0.3;
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Vertical boards on a gable triangle */
+function gableBoards(ctx: Ctx, a: Pt, apex: Pt, b: Pt, base: string, n: number): void {
+  ctx.save();
+  polyPath(ctx, [a, apex, b]);
+  ctx.clip();
+  ctx.beginPath();
+  for (let i = 1; i < n; i += 1) {
+    const p = lerpPt(a, b, i / n);
+    ctx.moveTo(p[0], p[1] + 2);
+    ctx.lineTo(p[0], Math.min(a[1], b[1]) - 60);
+  }
+  ctx.lineWidth = 0.8;
+  ctx.strokeStyle = shade(base, -0.4);
+  ctx.globalAlpha = 0.45;
+  ctx.stroke();
+  // the eaves throw a little shade under the roof edge
+  const g = ctx.createLinearGradient(apex[0], apex[1], apex[0], Math.max(a[1], b[1]));
+  g.addColorStop(0, 'rgba(40,20,5,0.3)');
+  g.addColorStop(0.5, 'rgba(40,20,5,0)');
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = g;
+  ctx.fillRect(Math.min(a[0], b[0]) - 2, apex[1] - 2, Math.abs(b[0] - a[0]) + 4, Math.max(a[1], b[1]) - apex[1] + 4);
+  ctx.restore();
+}
+
+/** Ridge cap along the top of a roof */
+function ridgeCap(ctx: Ctx, a: Pt, b: Pt, roof: string): void {
+  ctx.beginPath();
+  ctx.moveTo(a[0], a[1]);
+  ctx.lineTo(b[0], b[1]);
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = shade(roof, -0.32);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(a[0], a[1] - 0.8);
+  ctx.lineTo(b[0], b[1] - 0.8);
+  ctx.lineWidth = 0.9;
+  ctx.strokeStyle = shade(roof, 0.3);
+  ctx.stroke();
+}
+
 export class IsoPen {
   ctx: Ctx;
   rot: RotationStep;
@@ -262,17 +376,33 @@ export class IsoPen {
     this.boxW(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), y0, y1, c, lw);
   }
 
-  /** Box in WORLD offsets */
+  /** Box in WORLD offsets. Tall faces get a soft vertical shade (light at the top, darker at the foot) */
   boxW(x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, c: BoxColors, lw = 1.2): void {
     const ctx = this.ctx;
     const P = (x: number, z: number, y: number): Pt => [isoX(x, z), isoY(x, z, y)];
     const line = c.line;
+    const tall = y1 - y0 > 0.14;
+    const face = (pts: Pt[], col: string, lift: number, drop: number): string | CanvasGradient => {
+      if (!tall) return col;
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (const p of pts) {
+        lo = Math.min(lo, p[1]);
+        hi = Math.max(hi, p[1]);
+      }
+      return vGrad(ctx, lo, hi, [
+        [0, shade(col, lift)],
+        [1, shade(col, -drop)],
+      ]);
+    };
     // +z face (lower left, lit)
-    polyPath(ctx, [P(x0, z1, y1), P(x1, z1, y1), P(x1, z1, y0), P(x0, z1, y0)]);
-    fillInk(ctx, c.left, line ?? inkOf(c.left), lw);
+    const zf = [P(x0, z1, y1), P(x1, z1, y1), P(x1, z1, y0), P(x0, z1, y0)];
+    polyPath(ctx, zf);
+    fillInk(ctx, face(zf, c.left, 0.06, 0.1), line ?? inkOf(c.left), lw);
     // +x face (lower right, shaded)
-    polyPath(ctx, [P(x1, z0, y1), P(x1, z1, y1), P(x1, z1, y0), P(x1, z0, y0)]);
-    fillInk(ctx, c.right, line ?? inkOf(c.right), lw);
+    const xf = [P(x1, z0, y1), P(x1, z1, y1), P(x1, z1, y0), P(x1, z0, y0)];
+    polyPath(ctx, xf);
+    fillInk(ctx, face(xf, c.right, 0.04, 0.12), line ?? inkOf(c.right), lw);
     // top
     polyPath(ctx, [P(x0, z0, y1), P(x1, z0, y1), P(x1, z1, y1), P(x0, z1, y1)]);
     fillInk(ctx, c.top, line ?? inkOf(c.top), lw);
@@ -312,26 +442,37 @@ export class IsoPen {
     const roofDark = shade(roof, -0.2);
     if (ridgeX) {
       const zc = (z0 + z1) / 2;
+      const rows = Math.max(3, Math.round((z1 - z0) * 2.6));
+      const cols = Math.max(3, Math.round((x1 - x0) * 3.4));
       // back slope (towards -z)
       polyPath(ctx, [P(x0, zc, yRidge), P(x1, zc, yRidge), P(x1, z0, yEave), P(x0, z0, yEave)]);
       fillInk(ctx, roofDark, inkOf(roof), lw);
       // gable at +x end
       polyPath(ctx, [P(x1, z0, yEave), P(x1, zc, yRidge), P(x1, z1, yEave)]);
       fillInk(ctx, gable, inkOf(gable), lw);
+      gableBoards(ctx, P(x1, z0, yEave), P(x1, zc, yRidge), P(x1, z1, yEave), gable, Math.max(3, Math.round((z1 - z0) * 4)));
       // front slope (towards +z)
       polyPath(ctx, [P(x0, zc, yRidge), P(x1, zc, yRidge), P(x1, z1, yEave), P(x0, z1, yEave)]);
       fillInk(ctx, roof, inkOf(roof), lw);
+      shingles(ctx, P(x0, zc, yRidge), P(x1, zc, yRidge), P(x0, z1, yEave), P(x1, z1, yEave), roof, rows, cols);
+      ridgeCap(ctx, P(x0, zc, yRidge), P(x1, zc, yRidge), roof);
     } else {
       const xc = (x0 + x1) / 2;
+      const rows = Math.max(3, Math.round((x1 - x0) * 2.6));
+      const cols = Math.max(3, Math.round((z1 - z0) * 3.4));
       // back slope (towards -x)
       polyPath(ctx, [P(xc, z0, yRidge), P(xc, z1, yRidge), P(x0, z1, yEave), P(x0, z0, yEave)]);
       fillInk(ctx, roofDark, inkOf(roof), lw);
+      shingles(ctx, P(xc, z0, yRidge), P(xc, z1, yRidge), P(x0, z0, yEave), P(x0, z1, yEave), roofDark, rows, cols);
       // gable at +z end
       polyPath(ctx, [P(x0, z1, yEave), P(xc, z1, yRidge), P(x1, z1, yEave)]);
       fillInk(ctx, gable, inkOf(gable), lw);
+      gableBoards(ctx, P(x0, z1, yEave), P(xc, z1, yRidge), P(x1, z1, yEave), gable, Math.max(3, Math.round((x1 - x0) * 4)));
       // front slope (towards +x)
       polyPath(ctx, [P(xc, z0, yRidge), P(xc, z1, yRidge), P(x1, z1, yEave), P(x1, z0, yEave)]);
       fillInk(ctx, shade(roof, -0.08), inkOf(roof), lw);
+      shingles(ctx, P(xc, z0, yRidge), P(xc, z1, yRidge), P(x1, z0, yEave), P(x1, z1, yEave), shade(roof, -0.08), rows, cols);
+      ridgeCap(ctx, P(xc, z0, yRidge), P(xc, z1, yRidge), roof);
     }
   }
 
@@ -480,17 +621,25 @@ export function makeCanvas(w: number, h: number): HTMLCanvasElement {
 }
 
 /**
- * Draws `draw` (design px around the anchor) at scale k, adds the thick outer ink outline,
- * crops to the visible pixels and keeps a click mask.
+ * Draws `draw` (design px around the anchor) at scale k, adds a thin outer outline in a dark shade of
+ * the colours at the picture's edge (dark green round leaves, dark brown round bark), crops to the
+ * visible pixels and keeps a click mask.
  */
 export function bakeSprite(
   draw: (ctx: Ctx) => void,
   bounds: SpriteBounds,
   k: number,
-  opts: { outline?: number; after?: (ctx: Ctx) => void; keepMask?: boolean } = {},
+  opts: {
+    outline?: number;
+    after?: (ctx: Ctx) => void;
+    keepMask?: boolean;
+    /** colour the outline leans towards, and how far (0..1) */
+    ink?: string;
+    inkMix?: number;
+  } = {},
 ): Sprite {
-  const outline = opts.outline ?? 1.7;
-  const ow = outline > 0 ? Math.max(1, outline * k) : 0;
+  const outline = opts.outline ?? 0.95;
+  const ow = outline > 0 ? Math.max(0.9, outline * k) : 0;
   const pad = Math.ceil(ow + 3);
   const W = Math.ceil((bounds.r - bounds.l) * k) + pad * 2;
   const H = Math.ceil((bounds.b - bounds.t) * k) + pad * 2;
@@ -509,8 +658,9 @@ export function bakeSprite(
     const sil = makeCanvas(W, H);
     const sctx = sil.getContext('2d')!;
     sctx.drawImage(art, 0, 0);
-    sctx.globalCompositeOperation = 'source-in';
-    sctx.fillStyle = INK;
+    sctx.globalCompositeOperation = 'source-atop';
+    sctx.globalAlpha = opts.inkMix ?? 0.74;
+    sctx.fillStyle = opts.ink ?? INK;
     sctx.fillRect(0, 0, W, H);
     const steps = 12;
     for (let i = 0; i < steps; i += 1) {

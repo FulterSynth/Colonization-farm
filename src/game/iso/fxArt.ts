@@ -33,7 +33,7 @@ export function bakeCloud(seed: number, k: number): Sprite {
     },
     { l: -150, t: -100, r: 150, b: 60 },
     k,
-    { outline: 1.6, keepMask: false },
+    { outline: 1.1, ink: '#7ea4c6', inkMix: 0.85, keepMask: false },
   );
 }
 

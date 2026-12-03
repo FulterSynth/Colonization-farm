@@ -3,7 +3,8 @@
  * - a soft painted base computed per pixel from the same terrain maths the game uses
  *   (meadow grass, sandy beach, wet sand, shallow water, the rocky cliff wall and the grassy plateau)
  * - ink lines where the plateau meets the wall and the wall meets the meadow
- * - hand-drawn details on top: grass tufts, flowers, pebbles, shells, cracks, boulders, a grassy lip
+ * - painted details on top: fine grass blades, soft tufts, flowers, pebbles, shells, the rock face of the
+ *   cliff (faceted columns, ledges, a soil band with roots and vines), rubble and a grassy lip
  * The ocean, waves and lapping foam are drawn live every frame by drawWater / drawFoam.
  */
 import {
@@ -16,7 +17,7 @@ import {
 } from '../terrain';
 import type { IslandDef } from '../types';
 import { HH, HW, hexToRgb, isoX, isoY, mixHex, mulberry32, noise2, shade, TAU, VH } from './iso';
-import { blobPath, ellipsePath, fillInk, leafPath, makeCanvas, smoothClosed, starPath, type Ctx, type Pt } from './paint';
+import { blobPath, fillInk, leafPath, makeCanvas, starPath, type Ctx, type Pt } from './paint';
 
 /** Height of the sea surface (the old 3D ocean sat here too) */
 export const SEA_LEVEL = -0.6;
@@ -79,23 +80,23 @@ interface Palette {
 }
 
 function makePalette(def: IslandDef): Palette {
-  // Flash games used clean, bright, slightly yellow greens: push the island colours that way
-  const grass = mixHex(def.grassHex, '#86cf3a', 0.35);
-  const sand = mixHex(def.sandHex, '#f2d98c', 0.3);
+  // Rich, warm greens like a painted Flash backdrop (not neon), and warm earthy rock for the cliff
+  const grass = mixHex(def.grassHex, '#6aa83a', 0.3);
+  const sand = mixHex(def.sandHex, '#f0d690', 0.3);
   return {
-    grassDark: hexToRgb(shade(mixHex(grass, '#2f7d2a', 0.25), -0.12)),
+    grassDark: hexToRgb(shade(mixHex(grass, '#2e6e2a', 0.35), -0.1)),
     grassMid: hexToRgb(grass),
-    grassLight: hexToRgb(shade(mixHex(grass, '#b8e04a', 0.35), 0.06)),
-    grassSun: hexToRgb(mixHex(grass, '#d8e870', 0.45)),
-    plateauDark: hexToRgb(shade(mixHex(grass, '#3c8a2c', 0.4), -0.1)),
-    plateauLight: hexToRgb(mixHex(grass, '#a6d84a', 0.4)),
+    grassLight: hexToRgb(shade(mixHex(grass, '#a8d04a', 0.35), 0.04)),
+    grassSun: hexToRgb(mixHex(grass, '#cfe070', 0.4)),
+    plateauDark: hexToRgb(shade(mixHex(grass, '#3c8a2c', 0.4), -0.12)),
+    plateauLight: hexToRgb(mixHex(grass, '#a2d048', 0.35)),
     sand: hexToRgb(sand),
     sandDark: hexToRgb(shade(mixHex(sand, '#c9a45a', 0.5), -0.04)),
-    sandLight: hexToRgb(shade(sand, 0.22)),
-    wetSand: hexToRgb(mixHex(sand, '#a27f45', 0.62)),
-    rockDark: hexToRgb('#5c5048'),
-    rockMid: hexToRgb('#968876'),
-    rockLight: hexToRgb('#d2c4aa'),
+    sandLight: hexToRgb(shade(sand, 0.2)),
+    wetSand: hexToRgb(mixHex(sand, '#a27f45', 0.6)),
+    rockDark: hexToRgb('#5a4737'),
+    rockMid: hexToRgb('#9a8167'),
+    rockLight: hexToRgb('#d6c09a'),
     shallow: hexToRgb(mixHex(def.waterHex, '#7ff0ee', 0.62)),
   };
 }
@@ -287,7 +288,11 @@ export function paintTerrainBase(
           const n1 = noise2(x * 0.22, z * 0.22);
           const n2 = noise2(x * 0.9 + 31, z * 0.9 + 17);
           const n3 = noise2(x * 3.1 + 5, z * 3.1 + 9);
-          const v = Math.max(0, Math.min(1, 0.52 + (n1 - 0.5) * 0.95 + (n2 - 0.5) * 0.5 + (n3 - 0.5) * 0.25));
+          const n4 = noise2(x * 6.3 - 11, z * 6.3 + 4);
+          const v = Math.max(
+            0,
+            Math.min(1, 0.52 + (n1 - 0.5) * 0.95 + (n2 - 0.5) * 0.5 + (n3 - 0.5) * 0.3 + (n4 - 0.5) * 0.18),
+          );
           let grass = v < 0.5 ? lerp3(pal.grassDark, pal.grassMid, v * 2) : lerp3(pal.grassMid, pal.grassLight, (v - 0.5) * 2);
           const sun = sstep(0.62, 0.8, noise2(x * 0.13 + 50, z * 0.13 - 20));
           grass = lerp3(grass, pal.grassSun, sun * 0.3);
@@ -339,12 +344,12 @@ export function paintTerrainBase(
       const right = mat[idx + 1];
       let k = 0;
       // plateau lip (grass above, rock below) and plateau sides
-      if (me === M_ROCK && (up === M_PLATEAU || left === M_PLATEAU || right === M_PLATEAU)) k = 0.92;
-      else if (me === M_PLATEAU && (down === M_ROCK || left === M_ROCK || right === M_ROCK)) k = 0.6;
+      if (me === M_ROCK && (up === M_PLATEAU || left === M_PLATEAU || right === M_PLATEAU)) k = 0.55;
+      else if (me === M_PLATEAU && (down === M_ROCK || left === M_ROCK || right === M_ROCK)) k = 0.3;
       // foot of the wall
-      else if ((me === M_GRASS || me === M_SAND) && up === M_ROCK) k = 0.85;
-      else if (me === M_ROCK && (down === M_GRASS || down === M_SAND)) k = 0.45;
-      else if (me === M_GRASS && (down === M_SAND || up === M_SAND || left === M_SAND || right === M_SAND)) k = 0.28;
+      else if ((me === M_GRASS || me === M_SAND) && up === M_ROCK) k = 0.45;
+      else if (me === M_ROCK && (down === M_GRASS || down === M_SAND)) k = 0.25;
+      else if (me === M_GRASS && (down === M_SAND || up === M_SAND || left === M_SAND || right === M_SAND)) k = 0.16;
       if (k > 0) {
         const o = idx * 4;
         out[o] = out[o] + (ink[0] - out[o]) * k;
@@ -404,60 +409,77 @@ export function computeWaterline(steps = 220): Array<[number, number]> {
 // Hand-drawn details
 // ---------------------------------------------------------------------------------------------
 
-function drawTuft(ctx: Ctx, x: number, y: number, s: number, dark: string, light: string, rnd: () => number): void {
-  const blades = 3 + Math.floor(rnd() * 3);
+/** A few thin blades: the fine painted texture that covers the meadow */
+function drawBlades(ctx: Ctx, x: number, y: number, s: number, col: string, rnd: () => number): void {
+  const n = 2 + Math.floor(rnd() * 2);
   ctx.beginPath();
-  for (let b = 0; b < blades; b += 1) {
-    const spread = (b / (blades - 1) - 0.5) * 1.5 + (rnd() - 0.5) * 0.3;
-    const h = s * (0.75 + rnd() * 0.5) * (1 - Math.abs(spread) * 0.35);
-    const bx = x + spread * s * 0.55;
-    const tipX = x + spread * s * 1.25;
-    const tipY = y - h;
-    ctx.moveTo(bx - s * 0.16, y);
-    ctx.quadraticCurveTo(bx - s * 0.05 + spread * s * 0.2, y - h * 0.55, tipX, tipY);
-    ctx.quadraticCurveTo(bx + s * 0.08 + spread * s * 0.25, y - h * 0.5, bx + s * 0.16, y);
+  for (let b = 0; b < n; b += 1) {
+    const lean = (b - (n - 1) / 2) * 0.55 + (rnd() - 0.5) * 0.4;
+    const h = s * (0.7 + rnd() * 0.5);
+    const bx = x + (b - (n - 1) / 2) * s * 0.28;
+    ctx.moveTo(bx - s * 0.1, y);
+    ctx.quadraticCurveTo(bx + lean * s * 0.2, y - h * 0.55, bx + lean * s * 0.6, y - h);
+    ctx.quadraticCurveTo(bx + lean * s * 0.25 + s * 0.06, y - h * 0.45, bx + s * 0.1, y);
   }
-  ctx.closePath();
-  ctx.fillStyle = dark;
+  ctx.fillStyle = col;
   ctx.fill();
-  ctx.lineWidth = 0.8;
-  ctx.strokeStyle = mixHex(dark, '#16300a', 0.6);
-  ctx.stroke();
-  // light inner blade
-  ctx.beginPath();
-  ctx.moveTo(x - s * 0.06, y - 0.5);
-  ctx.quadraticCurveTo(x + s * 0.05, y - s * 0.4, x + s * 0.18, y - s * 0.75);
-  ctx.lineWidth = 1.1;
-  ctx.strokeStyle = light;
-  ctx.stroke();
 }
 
-function drawFlower(ctx: Ctx, x: number, y: number, s: number, petal: string, rnd: () => number): void {
-  // stem
-  ctx.beginPath();
-  ctx.moveTo(x, y);
-  ctx.quadraticCurveTo(x + s * 0.3, y - s * 0.8, x, y - s * 1.5);
-  ctx.lineWidth = 1.1;
-  ctx.strokeStyle = '#2f6b1c';
-  ctx.stroke();
-  const cy = y - s * 1.6;
-  const n = 5;
-  const rot = rnd() * TAU;
+/** A soft clump of grass: a shaded back row and sunlit blades in front, no outline */
+function drawTuft(ctx: Ctx, x: number, y: number, s: number, dark: string, light: string, rnd: () => number): void {
+  const blades = 4 + Math.floor(rnd() * 3);
+  const row = (col: string, dx: number, hk: number) => {
+    ctx.beginPath();
+    for (let b = 0; b < blades; b += 1) {
+      const spread = (b / (blades - 1) - 0.5) * 1.5 + (rnd() - 0.5) * 0.3;
+      const h = s * hk * (0.75 + rnd() * 0.45) * (1 - Math.abs(spread) * 0.3);
+      const bx = x + dx + spread * s * 0.4;
+      const tipX = x + dx + spread * s * 1.05;
+      ctx.moveTo(bx - s * 0.12, y);
+      ctx.quadraticCurveTo(bx - s * 0.04 + spread * s * 0.18, y - h * 0.55, tipX, y - h);
+      ctx.quadraticCurveTo(bx + s * 0.06 + spread * s * 0.22, y - h * 0.5, bx + s * 0.12, y);
+    }
+    ctx.fillStyle = col;
+    ctx.fill();
+  };
+  row(dark, s * 0.15, 1);
+  row(light, -s * 0.2, 0.72);
+}
+
+/** A little patch of meadow flowers: soft dots of colour with a brighter middle */
+function drawFlowers(ctx: Ctx, x: number, y: number, petal: string, rnd: () => number): void {
+  const n = 3 + Math.floor(rnd() * 4);
   for (let i = 0; i < n; i += 1) {
-    const a = rot + (i / n) * TAU;
-    ellipsePath(ctx, x + Math.cos(a) * s * 0.55, cy + Math.sin(a) * s * 0.4, s * 0.5, s * 0.36, a);
-    fillInk(ctx, petal, mixHex(petal, '#3a1c0c', 0.65), 0.8);
+    const fx = x + (rnd() - 0.5) * 14;
+    const fy = y + (rnd() - 0.5) * 6;
+    const r = 1.1 + rnd() * 0.8;
+    ctx.beginPath();
+    ctx.moveTo(fx, fy + r);
+    ctx.lineTo(fx + 0.4, fy + r + 2.2);
+    ctx.lineWidth = 0.7;
+    ctx.strokeStyle = 'rgba(40,90,25,0.6)';
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(fx, fy, r, 0, TAU);
+    ctx.fillStyle = petal;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(fx - r * 0.15, fy - r * 0.15, r * 0.4, 0, TAU);
+    ctx.fillStyle = 'rgba(255,236,120,0.95)';
+    ctx.fill();
   }
-  ellipsePath(ctx, x, cy, s * 0.34, s * 0.28);
-  fillInk(ctx, '#ffd23a', '#8a5a0a', 0.7);
 }
 
 function drawPebble(ctx: Ctx, x: number, y: number, s: number, base: string, rnd: () => number): void {
   blobPath(ctx, x, y, s, s * 0.62, rnd, 7, 0.16);
-  fillInk(ctx, base, mixHex(base, '#2a1708', 0.65), 0.9);
-  ellipsePath(ctx, x - s * 0.3, y - s * 0.22, s * 0.32, s * 0.16, -0.3);
-  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  const g = ctx.createLinearGradient(x - s, y - s * 0.6, x + s * 0.6, y + s * 0.6);
+  g.addColorStop(0, shade(base, 0.25));
+  g.addColorStop(1, shade(base, -0.25));
+  ctx.fillStyle = g;
   ctx.fill();
+  ctx.lineWidth = 0.6;
+  ctx.strokeStyle = mixHex(base, '#2a1708', 0.55);
+  ctx.stroke();
 }
 
 function drawShell(ctx: Ctx, x: number, y: number, s: number, rnd: () => number): void {
@@ -471,13 +493,13 @@ function drawShell(ctx: Ctx, x: number, y: number, s: number, rnd: () => number)
   ctx.quadraticCurveTo(0, -s * 0.85, s * 0.2, -s * 0.75);
   ctx.quadraticCurveTo(s * 1.1, -s * 0.2, 0, s * 0.35);
   ctx.closePath();
-  fillInk(ctx, '#fbe3cf', '#7a4b2c', 0.9);
+  fillInk(ctx, '#fbe3cf', '#9a6b4c', 0.9);
   ctx.beginPath();
   for (let i = -2; i <= 2; i += 1) {
     ctx.moveTo(0, s * 0.3);
     ctx.lineTo(i * s * 0.28, -s * 0.62);
   }
-  ctx.lineWidth = 0.6;
+  ctx.lineWidth = 0.5;
   ctx.strokeStyle = '#d29a7a';
   ctx.stroke();
   ctx.restore();
@@ -488,7 +510,7 @@ function drawStarfish(ctx: Ctx, x: number, y: number, s: number, rnd: () => numb
   ctx.translate(x, y);
   ctx.scale(1, 0.6);
   starPath(ctx, 0, 0, s, s * 0.45, 5, rnd() * TAU);
-  fillInk(ctx, '#ff8a3d', '#7a2e0c', 1.1);
+  fillInk(ctx, '#f28a46', '#9a4a1c', 1);
   ctx.beginPath();
   ctx.arc(0, 0, s * 0.18, 0, TAU);
   ctx.fillStyle = '#ffd08a';
@@ -496,16 +518,19 @@ function drawStarfish(ctx: Ctx, x: number, y: number, s: number, rnd: () => numb
   ctx.restore();
 }
 
-function drawBoulder(ctx: Ctx, x: number, y: number, s: number, rnd: () => number): void {
-  blobPath(ctx, x, y - s * 0.45, s, s * 0.72, rnd, 8, 0.14);
-  const g = ctx.createLinearGradient(x - s, y - s, x + s * 0.6, y + s * 0.3);
-  g.addColorStop(0, '#c9bea9');
-  g.addColorStop(0.5, '#998d7c');
-  g.addColorStop(1, '#6a6056');
-  fillInk(ctx, g, '#2c2016', 1.3);
-  ellipsePath(ctx, x - s * 0.35, y - s * 0.8, s * 0.35, s * 0.16, -0.35);
-  ctx.fillStyle = 'rgba(255,255,255,0.45)';
+/** Rubble at the foot of the cliff: a painted stone, lit from the upper left */
+function drawBoulder(ctx: Ctx, x: number, y: number, s: number, pal: Palette, rnd: () => number): void {
+  const css = (c: RGB) => `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
+  blobPath(ctx, x, y - s * 0.42, s, s * 0.7, rnd, 8, 0.14);
+  const g = ctx.createLinearGradient(x - s * 0.8, y - s, x + s * 0.6, y + s * 0.2);
+  g.addColorStop(0, css(lerp3(pal.rockMid, pal.rockLight, 0.75)));
+  g.addColorStop(0.5, css(pal.rockMid));
+  g.addColorStop(1, css(lerp3(pal.rockDark, pal.rockMid, 0.3)));
+  ctx.fillStyle = g;
   ctx.fill();
+  ctx.lineWidth = 0.8;
+  ctx.strokeStyle = css(lerp3(pal.rockDark, [40, 26, 14], 0.5));
+  ctx.stroke();
 }
 
 /** Height on the front wall -> screen point, for wall column d (= x - z) */
@@ -518,100 +543,225 @@ function wallPoint(d: number, y: number): Pt {
   return [d * HWL, xz * HHL - y * VH];
 }
 
-function drawWallSlabs(ctx: Ctx, matAt: (sx: number, sy: number) => number, pal: Palette, rnd: () => number): void {
-  const rows = [0.04, 0.78, 1.52, 2.28, PLATEAU_H - 0.06];
-  const wave = (k: number, d: number) =>
-    k === 0 || k === rows.length - 1
-      ? rows[k]
-      : rows[k] + Math.sin(d * 0.47 + k * 2.1) * 0.2 + Math.sin(d * 1.3 + k) * 0.08;
-  const ink = '#3b2a1c';
-  const toHex = (c: RGB) => `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
-  for (let k = 0; k < rows.length - 1; k += 1) {
-    let d = -30 + rnd() * 1.4;
-    let jPrevTop = 0;
-    let jPrevBot = 0;
-    while (d < 30) {
-      const w = 1.3 + rnd() * 1.9;
-      const jTop = (rnd() - 0.5) * 0.5;
-      const jBot = (rnd() - 0.5) * 0.5;
-      // a little crevice between slabs, wider here and there
-      const gapX = 0.05 + rnd() * 0.07;
-      const gapTop = 0.04 + rnd() * 0.08;
-      const gapBot = 0.03 + rnd() * 0.05;
-      const bulge = (rnd() - 0.3) * 0.12;
-      const aTop = d + jPrevTop + gapX;
-      const aBot = d + jPrevBot + gapX;
-      const bTop = d + w + jTop - gapX;
-      const bBot = d + w + jBot - gapX;
-      const pts: Pt[] = [];
-      for (let i = 0; i <= 4; i += 1) {
-        const dd = aTop + ((bTop - aTop) * i) / 4;
-        const lift = Math.sin((i / 4) * Math.PI) * bulge;
-        pts.push(wallPoint(dd, wave(k + 1, dd) - gapTop + lift));
-      }
-      for (let i = 0; i <= 4; i += 1) {
-        const dd = bBot + ((aBot - bBot) * i) / 4;
-        pts.push(wallPoint(dd, wave(k, dd) + gapBot));
-      }
-      const mid = wallPoint(d + w / 2, (wave(k, d + w / 2) + wave(k + 1, d + w / 2)) / 2);
-      const inside =
-        matAt(mid[0], mid[1]) === M_ROCK &&
-        [pts[0], pts[4], pts[5], pts[9]].every(([px, py]) => matAt(px, py) === M_ROCK || matAt(px, py + 2) === M_ROCK);
-      if (inside) {
-        const tone = rnd();
-        const facing = wallFacing(d + w / 2);
-        const lift = 0.25 + tone * 0.35 + facing * 0.12 + (k / rows.length) * 0.15;
-        const top = lerp3(pal.rockMid, pal.rockLight, Math.min(1, lift + 0.25));
-        const bot = lerp3(pal.rockDark, pal.rockMid, Math.min(1, lift + 0.2));
-        const topY = Math.min(pts[0][1], pts[4][1]);
-        const botY = Math.max(pts[5][1], pts[9][1]);
-        ctx.beginPath();
-        smoothClosed(ctx, pts);
-        const g = ctx.createLinearGradient(0, topY, 0, botY);
-        g.addColorStop(0, toHex(top));
-        g.addColorStop(0.55, toHex(lerp3(top, bot, 0.45)));
-        g.addColorStop(1, toHex(bot));
-        fillInk(ctx, g, ink, 1.6);
-        // sunlit upper rim of the slab
-        ctx.beginPath();
-        ctx.moveTo(pts[0][0] + 3, pts[0][1] + 2.5);
-        for (let i = 1; i <= 4; i += 1) ctx.lineTo(pts[i][0] - (i === 4 ? 3 : 0), pts[i][1] + 2.5);
-        ctx.lineWidth = 1.6;
-        ctx.strokeStyle = 'rgba(255,248,230,0.45)';
-        ctx.stroke();
-        // moss on the top layer
-        if (k === rows.length - 2 && rnd() < 0.55) {
-          const mx = pts[2][0] + (rnd() - 0.5) * 10;
-          const my = pts[2][1] + 3;
-          ctx.beginPath();
-          ctx.moveTo(mx - 9, my - 1);
-          ctx.quadraticCurveTo(mx - 6, my + 7, mx, my + 6);
-          ctx.quadraticCurveTo(mx + 6, my + 8, mx + 10, my - 1);
-          ctx.closePath();
-          fillInk(ctx, toHex(lerp3(pal.plateauDark, [40, 90, 30], 0.3)), '', 0);
-        }
-      }
-      jPrevTop = jTop;
-      jPrevBot = jBot;
-      d += w;
+/** Column d of a crack polyline [(d, y), ...] (y ascending) at height y */
+function crackD(crack: Array<[number, number]>, y: number): number {
+  for (let i = 1; i < crack.length; i += 1) {
+    if (y <= crack[i][1] || i === crack.length - 1) {
+      const [d0, y0] = crack[i - 1];
+      const [d1, y1] = crack[i];
+      const u = y1 === y0 ? 0 : Math.max(0, Math.min(1, (y - y0) / (y1 - y0)));
+      return d0 + (d1 - d0) * u;
     }
   }
+  return crack[0][0];
 }
 
-function drawCrack(ctx: Ctx, x: number, y: number, s: number, rnd: () => number): void {
-  ctx.beginPath();
-  ctx.moveTo(x, y);
-  let cx = x;
-  let cy = y;
-  const n = 3 + Math.floor(rnd() * 3);
-  for (let i = 0; i < n; i += 1) {
-    cx += (rnd() - 0.5) * s * 0.7;
-    cy += s * (0.35 + rnd() * 0.35);
-    ctx.lineTo(cx, cy);
+/**
+ * The cliff wall as a natural, chiselled rock face. Wandering fractures split it into columns of
+ * rock; each column has a sunlit plane on its left and a shaded plane on its right, so the face reads
+ * as faceted stone instead of flat panels or stacked bricks. Ledges loosely follow two strata, each with
+ * a lit top and a shadow under its lip. A band of dark soil with roots runs under the grass at the top.
+ * Drawn onto its own layer and trimmed to the wall afterwards, so it can ignore whatever hides it.
+ */
+function drawCliffFace(ctx: Ctx, pal: Palette, rnd: () => number): void {
+  const top = PLATEAU_H - 0.02;
+  const css = (c: RGB, a: number) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+  const crevice = lerp3(pal.rockDark, [38, 26, 16], 0.5);
+  const poly = (pts: Pt[]) => {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i += 1) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.closePath();
+  };
+
+  // crevice colour under everything: the hairline seams between facets show it
+  const band: Pt[] = [];
+  for (let d = -34; d <= 34; d += 0.5) band.push(wallPoint(d, top + 0.1));
+  for (let d = 34; d >= -34; d -= 0.5) band.push(wallPoint(d, -0.05));
+  poly(band);
+  ctx.fillStyle = css(crevice, 0.9);
+  ctx.fill();
+
+  // fractures running up the face
+  const cracks: Array<Array<[number, number]>> = [];
+  for (let d = -35; d < 35; ) {
+    const pts: Array<[number, number]> = [];
+    let dd = d;
+    for (let i = 0; i <= 6; i += 1) {
+      pts.push([dd, -0.05 + (i / 6) * (top + 0.12)]);
+      dd += (rnd() - 0.5) * 0.5;
+    }
+    cracks.push(pts);
+    d += 0.9 + rnd() * 2.2;
   }
-  ctx.lineWidth = 1.2;
-  ctx.strokeStyle = 'rgba(44,30,18,0.75)';
+  // two strata the ledges loosely follow
+  const strata = [0.85 + rnd() * 0.3, 1.85 + rnd() * 0.35];
+  const stratumY = (k: number, d: number) => strata[k] + Math.sin(d * 0.27 + k * 2.3) * 0.22 + (noise2(d * 0.7, k * 5.1) - 0.5) * 0.3;
+
+  const N = 4;
+  for (let i = 0; i < cracks.length - 1; i += 1) {
+    const L = cracks[i];
+    const R = cracks[i + 1];
+    const dMid = (crackD(L, top / 2) + crackD(R, top / 2)) / 2;
+    const cuts = [-0.05];
+    for (let k = 0; k < strata.length; k += 1) {
+      if (rnd() < 0.62) cuts.push(stratumY(k, dMid) + (rnd() - 0.5) * 0.2);
+    }
+    cuts.push(top + 0.07);
+    for (let c = 0; c < cuts.length - 1; c += 1) {
+      const y0 = cuts[c];
+      const y1 = cuts[c + 1];
+      const tone = rnd();
+      // most columns turn a corner (lit + shaded plane); some are one face that just shades across
+      const ridgeU = rnd() < 0.3 ? 0.92 : 0.28 + rnd() * 0.45;
+      const ridgeLean = (rnd() - 0.5) * 0.3;
+      const leftPts: Pt[] = [];
+      const ridgePts: Pt[] = [];
+      const rightPts: Pt[] = [];
+      for (let j = 0; j <= N; j += 1) {
+        const v = j / N;
+        const y = y0 + (y1 - y0) * v;
+        const dl = crackD(L, y);
+        const dr = crackD(R, y);
+        leftPts.push(wallPoint(dl, y));
+        rightPts.push(wallPoint(dr, y));
+        const u = Math.max(0.12, Math.min(0.88, ridgeU + ridgeLean * (v - 0.5) + Math.sin(v * 3 + tone * 6) * 0.04));
+        ridgePts.push(wallPoint(dl + (dr - dl) * u, y));
+      }
+      const yTop = Math.min(...leftPts.map((p) => p[1]), ...rightPts.map((p) => p[1]));
+      const yBot = Math.max(...leftPts.map((p) => p[1]), ...rightPts.map((p) => p[1]));
+      // sunlit plane
+      poly([...leftPts, ...[...ridgePts].reverse()]);
+      const lit = lerp3(pal.rockMid, pal.rockLight, 0.36 + tone * 0.4);
+      const gl = ctx.createLinearGradient(0, yTop, 0, yBot);
+      gl.addColorStop(0, css(lerp3(lit, pal.rockLight, 0.3), 1));
+      gl.addColorStop(1, css(lerp3(lit, pal.rockMid, 0.45), 1));
+      ctx.fillStyle = gl;
+      ctx.fill();
+      // shaded plane
+      poly([...ridgePts, ...[...rightPts].reverse()]);
+      const dark = lerp3(pal.rockDark, pal.rockMid, 0.5 + tone * 0.3);
+      const gd = ctx.createLinearGradient(0, yTop, 0, yBot);
+      gd.addColorStop(0, css(lerp3(dark, pal.rockMid, 0.3), 1));
+      gd.addColorStop(1, css(lerp3(dark, pal.rockDark, 0.4), 1));
+      ctx.fillStyle = gd;
+      ctx.fill();
+      // texture inside the piece
+      ctx.save();
+      poly([...leftPts, ...[...rightPts].reverse()]);
+      ctx.clip();
+      // a soft light edge just right of the left fracture, where the column turns to the sun
+      ctx.beginPath();
+      ctx.moveTo(leftPts[0][0] + 1.6, leftPts[0][1]);
+      for (const p of leftPts) ctx.lineTo(p[0] + 1.6, p[1]);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = css(pal.rockLight, 0.5);
+      ctx.stroke();
+      // shade gathering at the foot of the piece, under a ledge or at the ground
+      const sh = ctx.createLinearGradient(0, yBot - 16, 0, yBot);
+      sh.addColorStop(0, css(crevice, 0));
+      sh.addColorStop(1, css(crevice, 0.45));
+      ctx.fillStyle = sh;
+      ctx.fillRect(leftPts[0][0] - 60, yBot - 16, 200, 18);
+      // the ledge on top: a lit strip, seen from above
+      if (c < cuts.length - 2 || y1 < top) {
+        const lt = ctx.createLinearGradient(0, yTop, 0, yTop + 6);
+        lt.addColorStop(0, css(pal.rockLight, 0.85));
+        lt.addColorStop(1, css(pal.rockLight, 0));
+        ctx.fillStyle = lt;
+        ctx.fillRect(leftPts[0][0] - 60, yTop - 1, 200, 8);
+      }
+      // grains and the odd hairline crack
+      for (let g = 0; g < 6; g += 1) {
+        const p = leftPts[Math.floor(rnd() * leftPts.length)];
+        const q = rightPts[Math.floor(rnd() * rightPts.length)];
+        const u = rnd();
+        ctx.beginPath();
+        ctx.arc(p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u + (rnd() - 0.5) * 8, 0.6 + rnd() * 0.8, 0, TAU);
+        ctx.fillStyle = rnd() < 0.55 ? css(crevice, 0.3) : css(pal.rockLight, 0.5);
+        ctx.fill();
+      }
+      if (yBot - yTop > 26 && rnd() < 0.5) {
+        const p = ridgePts[1];
+        ctx.beginPath();
+        ctx.moveTo(p[0] - 2, p[1]);
+        ctx.lineTo(p[0] - 5 + rnd() * 3, p[1] + (yBot - yTop) * 0.25);
+        ctx.lineTo(p[0] - 3 + rnd() * 4, p[1] + (yBot - yTop) * 0.45);
+        ctx.lineWidth = 0.9;
+        ctx.strokeStyle = css(crevice, 0.5);
+        ctx.stroke();
+      }
+      ctx.restore();
+      // shadow cast by the ledge above onto the top of this piece
+      if (c < cuts.length - 2) {
+        const tl = leftPts[N];
+        const tr = rightPts[N];
+        ctx.beginPath();
+        ctx.moveTo(tl[0], tl[1]);
+        ctx.lineTo(tr[0], tr[1]);
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = css(crevice, 0.75);
+        ctx.stroke();
+        if (rnd() < 0.35) {
+          const mx = tl[0] + (tr[0] - tl[0]) * (0.2 + rnd() * 0.5);
+          const my = tl[1] + (tr[1] - tl[1]) * 0.5 - 6.5;
+          const toHex = (cc: RGB) => `rgb(${cc[0] | 0},${cc[1] | 0},${cc[2] | 0})`;
+          drawTuft(ctx, mx, my + 1, 3.5 + rnd() * 3, toHex(pal.plateauDark), toHex(pal.plateauLight), rnd);
+        }
+      }
+    }
+  }
+
+  // dark soil under the grass at the top, with roots poking out
+  const soilTop: Pt[] = [];
+  const soilBot: Pt[] = [];
+  for (let d = -34; d <= 34; d += 0.25) {
+    soilTop.push(wallPoint(d, top + 0.05));
+    soilBot.push(wallPoint(d, top - 0.18 - noise2(d * 1.7, 3.3) * 0.2));
+  }
+  ctx.beginPath();
+  ctx.moveTo(soilTop[0][0], soilTop[0][1]);
+  for (const p of soilTop) ctx.lineTo(p[0], p[1]);
+  for (let i = soilBot.length - 1; i >= 0; i -= 1) ctx.lineTo(soilBot[i][0], soilBot[i][1]);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(80,56,36,0.92)';
+  ctx.fill();
+  ctx.beginPath();
+  for (let i = 0; i < soilBot.length; i += 3) {
+    if (rnd() > 0.35) continue;
+    const [x, y] = soilBot[i];
+    const len = 4 + rnd() * 9;
+    ctx.moveTo(x, y - 2);
+    ctx.bezierCurveTo(x + (rnd() - 0.5) * 6, y + len * 0.4, x + (rnd() - 0.5) * 6, y + len * 0.7, x + (rnd() - 0.5) * 4, y + len);
+  }
+  ctx.lineWidth = 0.9;
+  ctx.strokeStyle = 'rgba(70,48,30,0.8)';
   ctx.stroke();
+  // vines trailing down the face from the plateau
+  const leafA = `rgb(${pal.plateauDark[0] | 0},${pal.plateauDark[1] | 0},${pal.plateauDark[2] | 0})`;
+  const leafB = `rgb(${lerp3(pal.plateauDark, pal.plateauLight, 0.45).map((v) => v | 0).join(',')})`;
+  for (let i = 0; i < soilBot.length; i += 2) {
+    if (rnd() > 0.12) continue;
+    const [x, y] = soilBot[i];
+    const len = 14 + rnd() * 34;
+    const sway = (rnd() - 0.5) * 10;
+    ctx.beginPath();
+    ctx.moveTo(x, y - 3);
+    ctx.bezierCurveTo(x + sway, y + len * 0.35, x - sway * 0.6, y + len * 0.7, x + sway * 0.4, y + len);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(52,92,30,0.9)';
+    ctx.stroke();
+    const leaves = Math.floor(len / 6);
+    for (let k = 1; k <= leaves; k += 1) {
+      const u = k / (leaves + 0.5);
+      const lx = x + sway * (3 * u * (1 - u) * (1 - u)) + (-sway * 0.6) * (3 * u * u * (1 - u)) + sway * 0.4 * u * u * u;
+      const ly = y - 3 + (len + 3) * u;
+      const side = k % 2 === 0 ? 1 : -1;
+      leafPath(ctx, lx, ly, Math.PI / 2 + side * 0.9, 4 + rnd() * 2, 1.7, 0.2 * side);
+      ctx.fillStyle = k % 3 === 0 ? leafB : leafA;
+      ctx.fill();
+    }
+  }
 }
 
 /** Paints the whole island bitmap for one island */
@@ -651,10 +801,28 @@ export function buildTerrainLayer(def: IslandDef, k = 1, baseQuality = 0.5): Ter
   const decos: Deco[] = [];
   const pal = makePalette(def);
   const toHex = (c: RGB) => `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
-  const tuftDark = toHex(lerp3(pal.grassDark, [30, 80, 20], 0.35));
-  const tuftLight = toHex(pal.grassLight);
-  const plateauTuft = toHex(lerp3(pal.plateauDark, [20, 60, 18], 0.3));
-  const flowerColors = ['#ffffff', '#fff27a', '#ff9ec4', '#c9a6ff', '#ffffff', '#ff7a5c'];
+  const toRgba = (c: RGB, a: number) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+  const tuftDark = toHex(lerp3(pal.grassDark, [34, 80, 24], 0.25));
+  const tuftLight = toHex(lerp3(pal.grassLight, pal.grassSun, 0.3));
+  const plateauTuft = toHex(lerp3(pal.plateauDark, [24, 66, 20], 0.25));
+  const bladeDark = toRgba(lerp3(pal.grassDark, [30, 70, 20], 0.3), 0.32);
+  const bladeLight = toRgba(lerp3(pal.grassLight, pal.grassSun, 0.5), 0.38);
+  const flowerColors = ['#ffffff', '#fff27a', '#ffb3d0', '#d7c2ff', '#ffffff', '#ff9a7a'];
+
+  // The painted texture of the grass: thousands of faint little blades
+  for (let gx = -22; gx <= 22; gx += 0.3) {
+    for (let gz = -22; gz <= 22; gz += 0.3) {
+      const x = gx + (rnd() - 0.5) * 0.3;
+      const z = gz + (rnd() - 0.5) * 0.3;
+      if (getIslandSquircleMetric(x, z) > 1.05) continue;
+      const h = getTerrainHeight(x, z);
+      const sx = isoX(x, z);
+      const sy = isoY(x, z, h);
+      const mt = matAt(sx, sy);
+      if (mt !== M_GRASS && mt !== M_PLATEAU) continue;
+      drawBlades(ctx, sx, sy, 2.6 + rnd() * 2, rnd() < 0.5 ? bladeLight : bladeDark, rnd);
+    }
+  }
 
   // Meadow and plateau details on a jittered grid
   for (let gx = -22; gx <= 22; gx += 0.62) {
@@ -671,33 +839,28 @@ export function buildTerrainLayer(def: IslandDef, k = 1, baseQuality = 0.5): Ter
       const sz = rnd();
       if (mt === M_GRASS || mt === M_PLATEAU) {
         const dark = mt === M_GRASS ? tuftDark : plateauTuft;
-        if (roll < 0.36) {
+        if (roll < 0.15) {
           const rr = mulberry32((rnd() * 1e9) | 0);
-          decos.push({ y: sy, draw: () => drawTuft(ctx, sx, sy, 5 + sz * 5, dark, tuftLight, rr) });
-        } else if (roll < 0.395) {
+          decos.push({ y: sy, draw: () => drawTuft(ctx, sx, sy, 4.5 + sz * 4, dark, tuftLight, rr) });
+        } else if (roll < 0.17) {
           const petal = flowerColors[Math.floor(rnd() * flowerColors.length)];
           const rr = mulberry32((rnd() * 1e9) | 0);
-          const count = 1 + Math.floor(rnd() * 3);
-          for (let f = 0; f < count; f += 1) {
-            const fx = sx + (rnd() - 0.5) * 16;
-            const fy = sy + (rnd() - 0.5) * 7;
-            decos.push({ y: fy, draw: () => drawFlower(ctx, fx, fy, 2.6 + sz * 1.4, petal, rr) });
-          }
-        } else if (roll < 0.405 && mt === M_GRASS) {
+          decos.push({ y: sy, draw: () => drawFlowers(ctx, sx, sy, petal, rr) });
+        } else if (roll < 0.177 && mt === M_GRASS) {
           const rr = mulberry32((rnd() * 1e9) | 0);
-          decos.push({ y: sy, draw: () => drawPebble(ctx, sx, sy, 2.5 + sz * 2.5, '#b3aa98', rr) });
+          decos.push({ y: sy, draw: () => drawPebble(ctx, sx, sy, 2.2 + sz * 2.2, '#b3aa98', rr) });
         }
       } else if (mt === M_SAND && m < 1.0) {
         if (roll < 0.05) {
           const rr = mulberry32((rnd() * 1e9) | 0);
           decos.push({ y: sy, draw: () => drawPebble(ctx, sx, sy, 2 + sz * 2.6, sz > 0.5 ? '#d8c9a8' : '#a89f8e', rr) });
+        } else if (roll < 0.064) {
+          const rr = mulberry32((rnd() * 1e9) | 0);
+          decos.push({ y: sy, draw: () => drawShell(ctx, sx, sy, 3.4 + sz * 2, rr) });
         } else if (roll < 0.068) {
           const rr = mulberry32((rnd() * 1e9) | 0);
-          decos.push({ y: sy, draw: () => drawShell(ctx, sx, sy, 3.6 + sz * 2, rr) });
-        } else if (roll < 0.073) {
-          const rr = mulberry32((rnd() * 1e9) | 0);
-          decos.push({ y: sy, draw: () => drawStarfish(ctx, sx, sy, 5 + sz * 2, rr) });
-        } else if (roll < 0.11) {
+          decos.push({ y: sy, draw: () => drawStarfish(ctx, sx, sy, 4.6 + sz * 2, rr) });
+        } else if (roll < 0.1) {
           // little sand ripple
           decos.push({
             y: sy,
@@ -705,8 +868,8 @@ export function buildTerrainLayer(def: IslandDef, k = 1, baseQuality = 0.5): Ter
               ctx.beginPath();
               ctx.moveTo(sx - 7, sy);
               ctx.quadraticCurveTo(sx, sy - 3, sx + 7, sy);
-              ctx.lineWidth = 1.1;
-              ctx.strokeStyle = 'rgba(150,110,55,0.45)';
+              ctx.lineWidth = 1;
+              ctx.strokeStyle = 'rgba(150,110,55,0.35)';
               ctx.stroke();
             },
           });
@@ -715,10 +878,52 @@ export function buildTerrainLayer(def: IslandDef, k = 1, baseQuality = 0.5): Ter
     }
   }
 
-  // Cliff wall built of big outlined stone slabs in wavy layers, the way cartoon cliffs were drawn
-  drawWallSlabs(ctx, matAt, pal, rnd);
+  // Cliff face: painted rock blocks on their own layer, trimmed to the wall by the material mask
+  {
+    let minI = W2;
+    let maxI = -1;
+    let minJ = H2;
+    let maxJ = -1;
+    const mask = new Uint8ClampedArray(W2 * H2 * 4);
+    for (let j = 0; j < H2; j += 1) {
+      for (let i = 0; i < W2; i += 1) {
+        if (base.mat[j * W2 + i] !== M_ROCK) continue;
+        mask[(j * W2 + i) * 4 + 3] = 255;
+        if (i < minI) minI = i;
+        if (i > maxI) maxI = i;
+        if (j < minJ) minJ = j;
+        if (j > maxJ) maxJ = j;
+      }
+    }
+    if (maxI >= 0) {
+      const mc = makeCanvas(W2, H2);
+      const mctx = mc.getContext('2d')!;
+      const mimg = mctx.createImageData(W2, H2);
+      mimg.data.set(mask);
+      mctx.putImageData(mimg, 0, 0);
+      const i0 = Math.max(0, minI - 2);
+      const j0 = Math.max(0, minJ - 2);
+      const i1 = Math.min(W2, maxI + 3);
+      const j1 = Math.min(H2, maxJ + 3);
+      const dx0 = l + i0 / kq;
+      const dy0 = t + j0 / kq;
+      const dw = (i1 - i0) / kq;
+      const dh = (j1 - j0) / kq;
+      const layer = makeCanvas(dw * k, dh * k);
+      const lctx = layer.getContext('2d')!;
+      lctx.setTransform(k, 0, 0, k, -dx0 * k, -dy0 * k);
+      lctx.lineJoin = 'round';
+      lctx.lineCap = 'round';
+      drawCliffFace(lctx, pal, rnd);
+      lctx.setTransform(1, 0, 0, 1, 0, 0);
+      lctx.globalCompositeOperation = 'destination-in';
+      lctx.imageSmoothingEnabled = true;
+      lctx.drawImage(mc, i0, j0, i1 - i0, j1 - j0, 0, 0, layer.width, layer.height);
+      ctx.drawImage(layer, dx0, dy0, dw, dh);
+    }
+  }
 
-  // Cliff wall: cracks, and boulders tumbled at its foot; a grassy lip hanging over its top edge
+  // Rubble at the foot of the wall; a grassy lip hanging over its top edge
   const lipPts: Pt[] = [];
   const footPts: Pt[] = [];
   const colStep = 2 / kq;
@@ -731,37 +936,42 @@ export function buildTerrainLayer(def: IslandDef, k = 1, baseQuality = 0.5): Ter
       prev = mt;
     }
   }
-  for (let i = 0; i < 260; i += 1) {
-    const sx = l + rnd() * (r - l);
-    const sy = t + rnd() * (b - t);
-    if (matAt(sx, sy) !== M_ROCK) continue;
-    if (matAt(sx, sy - 10) !== M_ROCK || matAt(sx, sy + 14) !== M_ROCK) continue;
-    const rr = mulberry32((rnd() * 1e9) | 0);
-    decos.push({ y: sy - 400, draw: () => drawCrack(ctx, sx, sy, 7 + rr() * 6, rr) });
-  }
   for (let i = 0; i < footPts.length; i += 1) {
-    if (rnd() > 0.16) continue;
+    if (rnd() > 0.14) continue;
     const [fx, fy] = footPts[i];
     const rr = mulberry32((rnd() * 1e9) | 0);
-    const s = 6 + rnd() * 9;
-    decos.push({ y: fy + 2, draw: () => drawBoulder(ctx, fx + (rr() - 0.5) * 6, fy + 3, s, rr) });
+    const s = 5 + rnd() * 8;
+    decos.push({ y: fy + 2, draw: () => drawBoulder(ctx, fx + (rr() - 0.5) * 6, fy + 3, s, pal, rr) });
+    if (rnd() < 0.5) {
+      const rr2 = mulberry32((rnd() * 1e9) | 0);
+      decos.push({ y: fy + 4, draw: () => drawTuft(ctx, fx + 6 + rr2() * 6, fy + 5, 4 + rr2() * 3, tuftDark, tuftLight, rr2) });
+    }
   }
-  // Grassy lip: a scalloped fringe of plateau grass over the wall
+  // Grassy lip: a soft scalloped fringe of plateau grass over the wall
   const lipColor = toHex(lerp3(pal.plateauLight, pal.plateauDark, 0.35));
+  const lipShade = toRgba(lerp3(pal.plateauDark, [20, 40, 12], 0.4), 0.9);
   for (let i = 0; i < lipPts.length; i += 1) {
     if (i % 2 === 1) continue;
     const [lx, ly] = lipPts[i];
     const w = 5 + rnd() * 4;
-    const hang = 3 + rnd() * 6;
+    const hang = 2.5 + rnd() * 5;
     decos.push({
       y: ly - 300,
       draw: () => {
         ctx.beginPath();
         ctx.moveTo(lx - w, ly - 2);
+        ctx.quadraticCurveTo(lx - w * 0.5, ly + hang + 1.2, lx, ly + hang + 0.9);
+        ctx.quadraticCurveTo(lx + w * 0.6, ly + hang + 1.2, lx + w, ly - 2);
+        ctx.closePath();
+        ctx.fillStyle = lipShade;
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(lx - w, ly - 2);
         ctx.quadraticCurveTo(lx - w * 0.5, ly + hang, lx, ly + hang * 0.9);
         ctx.quadraticCurveTo(lx + w * 0.6, ly + hang, lx + w, ly - 2);
         ctx.closePath();
-        fillInk(ctx, lipColor, '#1f3a10', 1.1);
+        ctx.fillStyle = lipColor;
+        ctx.fill();
       },
     });
   }
@@ -770,14 +980,15 @@ export function buildTerrainLayer(def: IslandDef, k = 1, baseQuality = 0.5): Ter
 
   // Leaves on the wall from plants on the plateau, hanging down over the lip
   for (let i = 0; i < lipPts.length; i += 7) {
-    if (rnd() > 0.45) continue;
+    if (rnd() > 0.4) continue;
     const [lx, ly] = lipPts[i];
     const rr = mulberry32((rnd() * 1e9) | 0);
     const n = 2 + Math.floor(rr() * 3);
     for (let v = 0; v < n; v += 1) {
       const a = Math.PI / 2 + (rr() - 0.5) * 0.9;
-      leafPath(ctx, lx + (rr() - 0.5) * 10, ly + 1, a, 10 + rr() * 10, 2.4, 0.2);
-      fillInk(ctx, toHex(pal.plateauDark), '#173208', 0.9);
+      leafPath(ctx, lx + (rr() - 0.5) * 10, ly + 1, a, 9 + rr() * 10, 2.3, 0.2);
+      ctx.fillStyle = v % 2 === 0 ? toHex(pal.plateauDark) : toHex(lerp3(pal.plateauDark, pal.plateauLight, 0.4));
+      ctx.fill();
     }
   }
 
@@ -891,15 +1102,15 @@ export function drawFoam(ctx: Ctx, waterline: Array<[number, number]>, time: num
   for (let i = 0; i < 3; i += 1) {
     const f = (time * 0.22 + i / 3) % 1;
     ring(1.004 + f * 0.05, 0.002);
-    ctx.globalAlpha = (1 - f) * 0.55;
-    ctx.lineWidth = 3.5 - f * 2;
+    ctx.globalAlpha = (1 - f) * 0.45;
+    ctx.lineWidth = 2.6 - f * 1.6;
     ctx.strokeStyle = '#ffffff';
     ctx.stroke();
   }
   ring(1.0, 0.0015);
-  ctx.globalAlpha = 0.95;
-  ctx.lineWidth = 3.2;
-  ctx.strokeStyle = '#ffffff';
+  ctx.globalAlpha = 0.85;
+  ctx.lineWidth = 2.4;
+  ctx.strokeStyle = '#f4fbff';
   ctx.stroke();
   ctx.globalAlpha = 1;
 }

@@ -83,8 +83,6 @@ import {
   IslandViewport,
   type FloatingPopup,
   type IslandViewportHandle,
-  type QueueBadgeProjection,
-  type ResourceBarProjection,
 } from './game/iso/IsoViewport';
 import type {
   ActiveModal,
@@ -139,8 +137,6 @@ export function App() {
   const [dailyDay, setDailyDay] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [popups, setPopups] = useState<FloatingPopup[]>([]);
-  const [queueBadges, setQueueBadges] = useState<QueueBadgeProjection[]>([]);
-  const [resourceBars, setResourceBars] = useState<ResourceBarProjection[]>([]);
   const [now, setNow] = useState<number>(() => Date.now());
   const [exportingZip, setExportingZip] = useState(false);
   const [levelUp, setLevelUp] = useState<{ level: number; gained: number } | null>(null);
@@ -955,8 +951,6 @@ export function App() {
           showToast('Верхня скеля поки що недоступна — сюди ще немає підйому.')
         }
         onPopupsSpawn={handlePopupsSpawn}
-        onQueueBadgesChange={setQueueBadges}
-        onResourceBarsChange={setResourceBars}
       />
 
       {phase === 'title' && (
@@ -998,8 +992,6 @@ export function App() {
             growingPlotId={growingPlotId}
             toast={toast}
             popups={popups}
-            queueBadges={queueBadges}
-            resourceBars={resourceBars}
             exportingZip={exportingZip}
             onSelectTool={handleSelectTool}
             onOpenModal={(m) => {
