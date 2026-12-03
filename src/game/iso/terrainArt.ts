@@ -18,6 +18,7 @@ import {
 import type { IslandDef } from '../types';
 import { HH, HW, hexToRgb, isoX, isoY, mixHex, mulberry32, noise2, shade, TAU, VH } from './iso';
 import { blobPath, fillInk, leafPath, makeCanvas, starPath, type Ctx, type Pt } from './paint';
+import { textureCanvas, type TextureKind } from './textures';
 
 /** Height of the sea surface (the old 3D ocean sat here too) */
 export const SEA_LEVEL = -0.6;
@@ -81,22 +82,22 @@ interface Palette {
 
 function makePalette(def: IslandDef): Palette {
   // Rich, warm greens like a painted Flash backdrop (not neon), and warm earthy rock for the cliff
-  const grass = mixHex(def.grassHex, '#6aa83a', 0.3);
+  const grass = mixHex(def.grassHex, '#4c9a1c', 0.55);
   const sand = mixHex(def.sandHex, '#f0d690', 0.3);
   return {
-    grassDark: hexToRgb(shade(mixHex(grass, '#2e6e2a', 0.35), -0.1)),
+    grassDark: hexToRgb(shade(mixHex(grass, '#1f5a12', 0.45), -0.06)),
     grassMid: hexToRgb(grass),
-    grassLight: hexToRgb(shade(mixHex(grass, '#a8d04a', 0.35), 0.04)),
-    grassSun: hexToRgb(mixHex(grass, '#cfe070', 0.4)),
-    plateauDark: hexToRgb(shade(mixHex(grass, '#3c8a2c', 0.4), -0.12)),
-    plateauLight: hexToRgb(mixHex(grass, '#a2d048', 0.35)),
+    grassLight: hexToRgb(mixHex(grass, '#8cc63a', 0.4)),
+    grassSun: hexToRgb(mixHex(grass, '#b9dc55', 0.42)),
+    plateauDark: hexToRgb(shade(mixHex(grass, '#2a6a1c', 0.45), -0.1)),
+    plateauLight: hexToRgb(mixHex(grass, '#8cc63a', 0.35)),
     sand: hexToRgb(sand),
     sandDark: hexToRgb(shade(mixHex(sand, '#c9a45a', 0.5), -0.04)),
     sandLight: hexToRgb(shade(sand, 0.2)),
     wetSand: hexToRgb(mixHex(sand, '#a27f45', 0.6)),
-    rockDark: hexToRgb('#5a4737'),
-    rockMid: hexToRgb('#9a8167'),
-    rockLight: hexToRgb('#d6c09a'),
+    rockDark: hexToRgb('#4a3b2f'),
+    rockMid: hexToRgb('#86705a'),
+    rockLight: hexToRgb('#c2aa86'),
     shallow: hexToRgb(mixHex(def.waterHex, '#7ff0ee', 0.62)),
   };
 }
@@ -785,6 +786,31 @@ export function buildTerrainLayer(def: IslandDef, k = 1, baseQuality = 0.5): Ter
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(small, 0, 0, W, H);
+
+  // Painted texture over each ground material: blades in the grass, grains in the sand
+  const materialMask = (want: (m: number) => boolean): HTMLCanvasElement => {
+    const mc = makeCanvas(W2, H2);
+    const mctx = mc.getContext('2d')!;
+    const im = mctx.createImageData(W2, H2);
+    for (let i = 0; i < W2 * H2; i += 1) if (want(base.mat[i])) im.data[i * 4 + 3] = 255;
+    mctx.putImageData(im, 0, 0);
+    return mc;
+  };
+  const overlayTexture = (kind: TextureKind, want: (m: number) => boolean, alpha: number) => {
+    const tex = textureCanvas(kind, W, H, k);
+    const tctx = tex.getContext('2d')!;
+    tctx.globalCompositeOperation = 'destination-in';
+    tctx.imageSmoothingEnabled = true;
+    tctx.drawImage(materialMask(want), 0, 0, W, H);
+    ctx.save();
+    ctx.globalCompositeOperation = 'overlay';
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(tex, 0, 0);
+    ctx.restore();
+  };
+  overlayTexture('grass', (m) => m === M_GRASS || m === M_PLATEAU, 0.6);
+  overlayTexture('sand', (m) => m === M_SAND, 0.55);
+
   ctx.setTransform(k, 0, 0, k, -l * k, -t * k);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
@@ -916,6 +942,11 @@ export function buildTerrainLayer(def: IslandDef, k = 1, baseQuality = 0.5): Ter
       lctx.lineCap = 'round';
       drawCliffFace(lctx, pal, rnd);
       lctx.setTransform(1, 0, 0, 1, 0, 0);
+      lctx.save();
+      lctx.globalCompositeOperation = 'overlay';
+      lctx.globalAlpha = 0.7;
+      lctx.drawImage(textureCanvas('stone', layer.width, layer.height, k), 0, 0);
+      lctx.restore();
       lctx.globalCompositeOperation = 'destination-in';
       lctx.imageSmoothingEnabled = true;
       lctx.drawImage(mc, i0, j0, i1 - i0, j1 - j0, 0, 0, layer.width, layer.height);

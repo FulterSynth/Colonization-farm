@@ -128,6 +128,25 @@ function worldToGrid(wx: number, wz: number): [number, number] {
   return [Math.round(wx / TILE_SIZE), Math.round(wz / TILE_SIZE)];
 }
 
+/** A soft round contact shadow (dark in the middle, fading out), drawn once and stretched per object */
+let softShadow: HTMLCanvasElement | null = null;
+function getSoftShadow(): HTMLCanvasElement {
+  if (softShadow) return softShadow;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(14,34,6,0.62)');
+  grad.addColorStop(0.45, 'rgba(14,34,6,0.42)');
+  grad.addColorStop(0.8, 'rgba(14,34,6,0.14)');
+  grad.addColorStop(1, 'rgba(14,34,6,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 128, 128);
+  softShadow = c;
+  return c;
+}
+
 function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
@@ -1684,23 +1703,21 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
 
         // soft shadows under everything that stands up
         ctx.setTransform(D, 0, 0, D, ox, oy);
-        ctx.fillStyle = 'rgba(20, 40, 10, 0.22)';
+        const shadowImg = getSoftShadow();
         for (const v of visuals.values()) {
           if (v.flat || !v.natural) continue;
-          const sx = isoX(v.x, v.z) + 6;
-          const sy = isoY(v.x, v.z, v.y) + 2;
+          const sx = isoX(v.x, v.z) + 7;
+          const sy = isoY(v.x, v.z, v.y) + 2.5;
           if (sx < view.l - 120 || sx > view.r + 120 || sy < view.t - 60 || sy > view.b + 60) continue;
           const r = (v.ent.size === 'small' ? 0.55 : v.ent.size === 'large' ? 1.05 : 0.85) * (v.tree ? 1 : 0.9) * v.scale;
-          ctx.beginPath();
-          ctx.ellipse(sx, sy, r * HW * 1.45, r * HH * 1.45, 0, 0, Math.PI * 2);
-          ctx.fill();
+          const rx = r * HW * 1.6;
+          const ry = r * HH * 1.6;
+          ctx.drawImage(shadowImg, sx - rx, sy - ry, rx * 2, ry * 2);
         }
         const actorShadow = (x: number, z: number) => {
           const sx = isoX(x, z) + 3;
           const sy = isoY(x, z, getTerrainHeight(x, z)) + 1;
-          ctx.beginPath();
-          ctx.ellipse(sx, sy, 15, 7, 0, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.drawImage(shadowImg, sx - 17, sy - 8, 34, 16);
         };
         actorShadow(heroX, heroZ);
         for (const w of workers) if (w.state !== 'resting_lounger') actorShadow(w.x, w.z);

@@ -1,10 +1,11 @@
 /**
- * Small vector drawing kit for the Flash-style art: outlined fills, wobbly blobs, iso boxes, roofs,
- * logs and cylinders, plus the sprite baker that turns a drawing into a cached bitmap with a thin
- * outer outline in a dark shade of the picture's own colours, the way hand-inked Flash art looked.
+ * Small vector drawing kit for the Flash-style art: fills with soft inner lines, wobbly blobs, iso
+ * boxes, roofs, logs and cylinders, plus the sprite baker that turns a drawing into a cached bitmap
+ * lit like the pre-rendered pictures of old Flash farm games (no ink outline unless asked for).
  */
 import type { RotationStep } from '../types';
 import { HH, HW, INK, inkOf, isoX, isoY, shade, TAU, VH } from './iso';
+import { lightArt, type LightOpts } from './lighting';
 
 export type Ctx = CanvasRenderingContext2D;
 export type Pt = [number, number];
@@ -621,9 +622,9 @@ export function makeCanvas(w: number, h: number): HTMLCanvasElement {
 }
 
 /**
- * Draws `draw` (design px around the anchor) at scale k, adds a thin outer outline in a dark shade of
- * the colours at the picture's edge (dark green round leaves, dark brown round bark), crops to the
- * visible pixels and keeps a click mask.
+ * Draws `draw` (design px around the anchor) at scale k, lights it like a pre-rendered bitmap
+ * (see lighting.ts), optionally adds a thin outer outline in a dark shade of the colours at the
+ * picture's edge, crops to the visible pixels and keeps a click mask.
  */
 export function bakeSprite(
   draw: (ctx: Ctx) => void,
@@ -636,9 +637,11 @@ export function bakeSprite(
     /** colour the outline leans towards, and how far (0..1) */
     ink?: string;
     inkMix?: number;
+    /** painted light, shade and grain over the art; false keeps the flat vector look */
+    light?: LightOpts | false;
   } = {},
 ): Sprite {
-  const outline = opts.outline ?? 0.95;
+  const outline = opts.outline ?? 0;
   const ow = outline > 0 ? Math.max(0.9, outline * k) : 0;
   const pad = Math.ceil(ow + 3);
   const W = Math.ceil((bounds.r - bounds.l) * k) + pad * 2;
@@ -651,6 +654,10 @@ export function bakeSprite(
   actx.lineJoin = 'round';
   actx.lineCap = 'round';
   draw(actx);
+  if (opts.light !== false) {
+    actx.setTransform(1, 0, 0, 1, 0, 0);
+    lightArt(art, k, ox, oy, opts.light ?? {});
+  }
 
   const out = makeCanvas(W, H);
   const octx = out.getContext('2d', { willReadFrequently: true })!;

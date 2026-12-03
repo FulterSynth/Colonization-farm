@@ -8,6 +8,7 @@
 import type { EntityKind, ResourceSize } from '../types';
 import { clamp, mixHex, mulberry32, shade, TAU, VH } from './iso';
 import { blobPath, leafPath, lGrad, rGrad, smoothClosed, starPath, type Ctx, type Pt, type SpriteBounds } from './paint';
+import { textureFill } from './textures';
 
 export const NATURE_VARIANTS = 4;
 
@@ -99,6 +100,7 @@ function leafClump(
     [1, body],
   ]);
   ctx.fill();
+  textureFill(ctx, 'leaf', 0.62, (seed % 97) * 1.3, (seed % 61) * 1.7);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -206,6 +208,7 @@ export function drawOak(ctx: Ctx, seed: number, size: ResourceSize): void {
     [1, pal.deep],
   ]);
   ctx.fill();
+  textureFill(ctx, 'leaf', 0.7, seed * 3.1, seed * 1.9);
   // a limb glimpsed through a gap
   ctx.beginPath();
   ctx.moveTo(cx - rx * 0.1, cy + ry * 0.55);
@@ -512,6 +515,7 @@ export function drawPine(ctx: Ctx, seed: number, size: ResourceSize): void {
       [1, pal.deep],
     ]);
     ctx.fill();
+    textureFill(ctx, 'needle', 0.7, seed * 2.3 + i * 17, i * 11);
     ctx.save();
     ctx.clip();
     // darker up near the trunk, under the tier above
@@ -651,6 +655,10 @@ function stone(ctx: Ctx, cx: number, cy: number, rx: number, ry: number, rnd: ()
     ctx.fillStyle = rnd() < 0.5 ? rgba(pal.deep, 0.35) : rgba(pal.light, 0.5);
     ctx.fill();
   }
+  // grain of the stone itself
+  ctx.beginPath();
+  ctx.rect(cx - rx * 1.3, cy - ry * 1.5, rx * 2.6, ry * 3);
+  textureFill(ctx, 'stone', 0.8, cx * 1.7 + rx, cy * 1.3);
   // moss on the top face
   if (moss > 0) {
     const mx = cx - rx * (0.1 + rnd() * 0.3);

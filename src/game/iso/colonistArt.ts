@@ -53,11 +53,11 @@ const PALETTES: Record<ColonistVariant, Palette> = {
 type Mode = 'ink' | 'fill';
 
 /** The characters' outline: a warm dark brown, a little softer than pure ink */
-const BODY_INK = '#3a2316';
+const BODY_INK = '#4b2f1d';
 
 function part(ctx: Ctx, mode: Mode, fill: string, thin = 0.8): void {
   if (mode === 'ink') {
-    ctx.lineWidth = 2.7;
+    ctx.lineWidth = 1.9;
     ctx.strokeStyle = BODY_INK;
     ctx.stroke();
     ctx.fillStyle = BODY_INK;

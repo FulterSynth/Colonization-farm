@@ -22,6 +22,7 @@ import {
   type Pt,
   type SpriteBounds,
 } from './paint';
+import { textureFill, type TextureKind } from './textures';
 
 /** Where the worker's beach lounger stands in a yard (same spot the 3D yard used) */
 export const LOUNGER_LOCAL_X = 0.62;
@@ -48,7 +49,17 @@ function paintParts(parts: Part[]): void {
 }
 
 /** Rounded rectangle on the ground (local coords) with a visible rim thickness */
-function groundPad(pen: IsoPen, half: number, round: number, thick: number, top: string | CanvasGradient, side: string, line: string): void {
+function groundPad(
+  pen: IsoPen,
+  half: number,
+  round: number,
+  thick: number,
+  top: string | CanvasGradient,
+  side: string,
+  line: string,
+  tex: TextureKind = 'sand',
+  texAlpha = 0.7,
+): void {
   const ctx = pen.ctx;
   const pts: Pt[] = [];
   const corners: Array<[number, number]> = [
@@ -75,6 +86,8 @@ function groundPad(pen: IsoPen, half: number, round: number, thick: number, top:
   fillInk(ctx, side, line, 1.3);
   smoothClosed(ctx, pts);
   fillInk(ctx, top, line, 1.3);
+  // grains of earth and gravel over the flat top
+  textureFill(ctx, tex, texAlpha, pts[0][0] * 0.7, pts[0][1] * 0.9);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -520,6 +533,13 @@ function drawShed(pen: IsoPen, lx: number, lz: number, size: number, wall: strin
       pen.box(lx - h, lz - h, lx + h, lz + h, 0.04, 0.95, { top: shade(wall, 0.15), left: wall, right: shade(wall, -0.22) }, 1.3);
       // plank / stone courses on both visible walls
       const isStone = icon === 'pick';
+      for (const face of [
+        [pen.P(lx - h, lz + h, 0.04), pen.P(lx + h, lz + h, 0.04), pen.P(lx + h, lz + h, 0.95), pen.P(lx - h, lz + h, 0.95)],
+        [pen.P(lx + h, lz - h, 0.04), pen.P(lx + h, lz + h, 0.04), pen.P(lx + h, lz + h, 0.95), pen.P(lx + h, lz - h, 0.95)],
+      ]) {
+        polyPath(ctx, face);
+        textureFill(ctx, isStone ? 'stone' : 'sand', isStone ? 0.75 : 0.5, lx * 40, lz * 30);
+      }
       const courses = isStone ? 4 : 6;
       ctx.save();
       ctx.lineWidth = 0.8;
