@@ -13,12 +13,20 @@ import {
   BUILDING_BY_KIND,
   CROP_LIST,
   CROPS,
+  formatSeconds,
+  MAX_ENERGY,
+  RECIPE_LIST,
+  RECIPES,
   RESOURCE_META,
   RESOURCE_ORDER,
   XP_PER_LEVEL,
 } from '../game/catalog';
 import {
   formatDurationMmSs,
+  getCookRemainingMs,
+  getEnergy,
+  getEnergyNextInMs,
+  isCookReady,
   getCompletedPilesCount,
   getCropProgress,
   getStationPileCounts,
@@ -37,9 +45,12 @@ import type {
   ColonyState,
   CropId,
   EntityKind,
+  FoodId,
+  ResourceKey,
 } from '../game/types';
 import {
   CoinIcon,
+  EnergyIcon,
   GoldenLevelStarIcon,
   RubyIcon,
   BarnIcon,
@@ -96,6 +107,11 @@ interface GameHudProps {
   onCloseGrowingPlot: () => void;
   onSpeedUpCrop: (plotId: string) => void;
   onEditName: () => void;
+  focusedKitchenId: string | null;
+  onCloseKitchen: () => void;
+  onStartCooking: (kitchenId: string, recipeId: FoodId) => void;
+  onCollectCooking: (kitchenId: string) => void;
+  onSpeedUpCooking: (kitchenId: string) => void;
   muted: boolean;
   onToggleMute: () => void;
 }
@@ -129,9 +145,18 @@ export function GameHud({
   onCloseGrowingPlot,
   onSpeedUpCrop,
   onEditName,
+  focusedKitchenId,
+  onCloseKitchen,
+  onStartCooking,
+  onCollectCooking,
+  onSpeedUpCooking,
   muted,
   onToggleMute,
 }: GameHudProps) {
+  const energy = getEnergy(state, now);
+  const maxEnergy = MAX_ENERGY(state.level);
+  const energyNextMs = getEnergyNextInMs(state, now);
+  const shownEnergy = useTweenedNumber(energy);
   const shownCoins = useTweenedNumber(state.coins);
   const shownRubies = useTweenedNumber(state.rubies);
   const shownXp = useTweenedNumber(state.xp);
@@ -159,6 +184,10 @@ export function GameHud({
   const workerStoredCount = selectedWorkerStation
     ? getStationStoredItems(selectedWorkerStation).length
     : 0;
+
+  const kitchen = focusedKitchenId
+    ? island.entities.find((e) => e.id === focusedKitchenId && e.kind === 'kitchen') ?? null
+    : null;
 
   const growingPlot = growingPlotId
     ? island.entities.find((e) => e.id === growingPlotId && e.kind === 'plot' && e.cropId) ?? null
@@ -218,7 +247,7 @@ export function GameHud({
           <button
             type="button"
             onClick={onEditName}
-            title="Змінити нікнейм колоніста"
+            title="Профіль колоніста"
             className="relative flex items-center wood-frame wood-frame-sm !rounded-2xl !py-0.5 !pr-1.5 sm:!pr-2 !pl-10 sm:!pl-14 cursor-pointer transition-transform hover:scale-[1.03] active:scale-95"
           >
             <div
@@ -262,9 +291,37 @@ export function GameHud({
         {/* Top-right: currency counters + resource strip */}
         <div
           onPointerDown={stopCanvasBleed}
-          className="pointer-events-auto flex flex-col items-end gap-2.5 max-w-[60vw] sm:max-w-none"
+          className="pointer-events-auto flex flex-col items-end gap-4 max-w-[60vw] sm:max-w-none"
         >
           <div className="flex flex-wrap justify-end items-center gap-x-4 gap-y-2.5 sm:gap-5">
+            <button
+              type="button"
+              data-testid="hud-energy"
+              onClick={() => onOpenModal('energy')}
+              title={
+                energyNextMs > 0
+                  ? `Енергія. Наступна +1 через ${formatDurationMmSs(energyNextMs)}`
+                  : 'Енергія повна'
+              }
+              className={`hud-counter min-w-[86px] sm:min-w-[118px] cursor-pointer transition-transform hover:-translate-y-0.5 ${
+                energy <= 0 ? 'energy-empty' : ''
+              }`}
+            >
+              <span data-fly-target="energy" className="hud-counter-icon">
+                <EnergyIcon className="w-full h-full" />
+              </span>
+              <span className="flex-1 text-right text-sm sm:text-lg leading-none">
+                {shownEnergy}
+                <span className="text-[10px] sm:text-xs text-[#8a5a24]">/{maxEnergy}</span>
+              </span>
+              {energyNextMs > 0 && (
+                <span className="absolute -bottom-3.5 left-1/2 -translate-x-1/2 px-1.5 rounded-full bg-[#5a300b] text-[#ffe9a8] text-[9px] sm:text-[10px] font-black tabular-nums leading-[14px] whitespace-nowrap">
+                  +1 через {formatDurationMmSs(energyNextMs)}
+                </span>
+              )}
+              <span className="hud-plus">+</span>
+            </button>
+
             <div className="hud-counter min-w-[86px] sm:min-w-[116px]">
               <span data-fly-target="coins" className="hud-counter-icon">
                 <CoinIcon className="w-full h-full" />
@@ -306,13 +363,13 @@ export function GameHud({
           {(() => {
             const stockedResources = RESOURCE_ORDER.filter((key) => (state.resources[key] ?? 0) > 0);
             if (stockedResources.length === 0) return null;
-            const testIdMap = {
+            const testIdMap: Partial<Record<ResourceKey, string>> = {
               wood: 'hud-wood',
               tropicalWood: 'hud-tropical-wood',
               tropicalLeaves: 'hud-tropical-leaves',
               stone: 'hud-stone',
               wheat: 'hud-wheat',
-            } as const;
+            };
             return (
               <div data-testid="hud-resources-bar" className="flex flex-wrap justify-end items-center gap-1.5">
                 {stockedResources.map((key) => {
@@ -330,7 +387,7 @@ export function GameHud({
                         <ResourceIllustration resourceKey={key} className="w-7 h-7" />
                       </span>
                       <span
-                        data-testid={testIdMap[key]}
+                        data-testid={testIdMap[key] ?? `hud-${key}`}
                         className="text-[#4a2507] font-black text-xs sm:text-sm tabular-nums leading-none"
                       >
                         {count}
@@ -398,7 +455,7 @@ export function GameHud({
           className="pointer-events-auto absolute bottom-28 left-1/2 z-20 flex items-center gap-2.5 pl-4 pr-2 py-2 max-w-[92vw] rounded-full bg-gradient-to-b from-[#fffdf5] to-[#f4e2bb] border-[3px] border-[#5a300b] shadow-[0_4px_0_#5a300b,0_12px_22px_rgba(0,0,0,0.35)] slide-up-in"
         >
           <span className="text-[#4a2507] font-black text-xs sm:text-sm">
-            {activeTool === 'dig' && 'Вскопка: натисніть на вільну землю, щоб створити грядку (20 монет, 1 дерево)'}
+            {activeTool === 'dig' && 'Вскопка: натисніть на вільну землю, щоб створити грядку (20 монет, 1 дерево, 1 енергія)'}
             {activeTool === 'move' && 'Переміщення: оберіть станцію або грядку на острові'}
             {activeTool === 'sell' && 'Продаж: оберіть станцію або грядку, щоб продати'}
             {activeTool === 'store' && 'На склад: оберіть станцію або грядку, щоб сховати'}
@@ -567,7 +624,7 @@ export function GameHud({
             {/* Queue Footer Row */}
             <div className="mt-2 pt-2 border-t border-[#d4b681] flex items-center justify-between gap-2 text-[11px] font-bold text-[#6e4a22]">
               <span>
-                У черзі: <strong className="text-[#3b210d]">{focusedQueue.length}</strong> · 1 ресурс = 15 хв
+                У черзі: <strong className="text-[#3b210d]">{focusedQueue.length}</strong> · 1 ресурс = 3 хв
               </span>
               {focusedQueue.length > 0 && (
                 <button
@@ -660,7 +717,7 @@ export function GameHud({
           <div className="parchment p-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <ResourceIllustration resourceKey="wheat" className="w-6 h-6 shrink-0" />
+                <ResourceIllustration resourceKey={growingPlot.cropId} className="w-6 h-6 shrink-0" />
                 <span className="font-black text-sm">{CROPS[growingPlot.cropId].name}</span>
               </div>
               <button
@@ -680,14 +737,14 @@ export function GameHud({
             <div className="mt-2 flex items-center justify-between gap-2">
               <span className="text-xs font-extrabold text-[#6b4620] tabular-nums">
                 Дозріває:{' '}
-                {Math.max(
-                  1,
-                  Math.ceil(
+                {formatDurationMmSs(
+                  Math.max(
+                    1000,
                     CROPS[growingPlot.cropId].growDurationSec *
+                      1000 *
                       (1 - getCropProgress(growingPlot, now)),
                   ),
                 )}
-                с
               </span>
               <button
                 type="button"
@@ -698,6 +755,157 @@ export function GameHud({
                 Прискорити (1 <RubyIcon className="w-3.5 h-3.5 inline" />)
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================
+          FIELD KITCHEN WINDOW (pick a recipe, watch it cook, collect the dish)
+         ======================================================================== */}
+      {kitchen && !focusedStation && !selectedWorkerStation && (
+        <div
+          data-testid="kitchen-window"
+          onPointerDown={stopCanvasBleed}
+          onClick={stopCanvasBleed}
+          className="pointer-events-auto absolute bottom-28 left-1/2 z-20 w-[min(94vw,460px)] wood-frame wood-frame-sm slide-up-in"
+        >
+          <div className="parchment p-3">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#d4b681]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-12 h-12 rounded-xl bg-[#e3cea0] border-2 border-[#b88d4b] flex items-center justify-center shrink-0 overflow-hidden shadow-inner">
+                  <BuildingIllustration kind="kitchen" className="w-12 h-12" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="font-black text-sm sm:text-base leading-tight text-[#3d210b]">Польова кухня</h3>
+                  <p className="text-[11px] font-bold text-[#754f27]">
+                    Страви дають енергію або дорого продаються
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onCloseKitchen}
+                className="close-x !w-9 !h-9 shrink-0"
+                aria-label="Закрити кухню"
+              >
+                <X className="w-5 h-5" strokeWidth={4} />
+              </button>
+            </div>
+
+            {kitchen.cookRecipeId ? (
+              (() => {
+                const recipe = RECIPES[kitchen.cookRecipeId];
+                const ready = isCookReady(kitchen, now);
+                const remaining = getCookRemainingMs(kitchen, now);
+                const pct = Math.round((1 - remaining / (recipe.cookSec * 1000)) * 100);
+                return (
+                  <div className="mt-2.5 flex items-center gap-3">
+                    <div className="farm-card-art w-16 h-16 flex items-center justify-center shrink-0">
+                      <ResourceIllustration resourceKey={recipe.id} className="w-13 h-13" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="font-black text-sm text-[#381d07]">{recipe.name}</div>
+                      <div className="mt-1 xp-bar !h-4">
+                        <div
+                          className="xp-bar-fill !bg-[linear-gradient(180deg,rgba(255,255,255,0.55)_0%,rgba(255,255,255,0)_50%),linear-gradient(90deg,#ffb23f,#f2652e)]"
+                          style={{ width: `${Math.max(6, pct)}%` }}
+                        />
+                      </div>
+                      <div className="mt-1 text-[11px] font-extrabold text-[#6b4620] tabular-nums">
+                        {ready ? 'Готово! Заберіть страву.' : `Готується: ${formatDurationMmSs(remaining)}`}
+                      </div>
+                    </div>
+                    {ready ? (
+                      <button
+                        type="button"
+                        data-testid="kitchen-collect"
+                        onClick={() => onCollectCooking(kitchen.id)}
+                        className="jelly jelly-green px-4 py-2 text-sm shrink-0"
+                      >
+                        Забрати
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onSpeedUpCooking(kitchen.id)}
+                        className="jelly jelly-pink px-3 py-1.5 text-xs shrink-0"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />1 <RubyIcon className="w-3.5 h-3.5 inline" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })()
+            ) : (
+              <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[38vh] overflow-y-auto colony-scroll pr-0.5">
+                {RECIPE_LIST.map((recipe) => {
+                  const locked = state.level < recipe.unlockLevel;
+                  const inputs = Object.entries(recipe.inputs) as Array<[ResourceKey, number]>;
+                  const canCook = !locked && inputs.every(([k, q]) => (state.resources[k] ?? 0) >= q);
+                  const meta = RESOURCE_META[recipe.id];
+                  return (
+                    <div
+                      key={recipe.id}
+                      data-testid={`recipe-${recipe.id}`}
+                      className={`farm-card p-2 flex flex-col gap-1.5 ${locked ? 'opacity-60 grayscale-[0.6]' : ''}`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <div className="farm-card-art w-12 h-12 flex items-center justify-center shrink-0">
+                          <ResourceIllustration resourceKey={recipe.id} className="w-10 h-10" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-black text-[13px] text-[#381d07] leading-tight">{recipe.name}</div>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-bold text-[#754f27]">
+                            <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
+                              <Clock className="w-3 h-3" />
+                              {formatSeconds(recipe.cookSec)}
+                            </span>
+                            <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
+                              <EnergyIcon className="w-3.5 h-3.5" />+{meta.energy}
+                            </span>
+                            <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
+                              <CoinIcon className="w-3.5 h-3.5" />
+                              {meta.sellValue}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-1.5">
+                        <div className="flex flex-wrap gap-1">
+                          {inputs.map(([k, q]) => {
+                            const have = state.resources[k] ?? 0;
+                            return (
+                              <span
+                                key={k}
+                                title={RESOURCE_META[k].name}
+                                className={`price-tag !text-[11px] !py-0 !pl-0.5 ${have >= q ? '' : 'price-tag-bad'}`}
+                              >
+                                <ResourceIllustration resourceKey={k} className="w-5 h-5" />
+                                {have}/{q}
+                              </span>
+                            );
+                          })}
+                        </div>
+                        {locked ? (
+                          <span className="text-[10px] font-black text-[#6e4a22] whitespace-nowrap">
+                            Рівень {recipe.unlockLevel}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={!canCook}
+                            onClick={() => onStartCooking(kitchen.id, recipe.id)}
+                            className="jelly jelly-orange px-3 py-1 text-xs shrink-0"
+                          >
+                            Готувати
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -729,10 +937,11 @@ export function GameHud({
               <div className="mt-3 space-y-2.5">
                 {CROP_LIST.map((crop) => {
                   const canAfford = state.coins >= crop.seedCostCoins;
+                  const locked = state.level < crop.unlockLevel;
                   return (
                     <div
                       key={crop.id}
-                      className="farm-card flex items-center justify-between gap-3 p-2.5"
+                      className={`farm-card flex items-center justify-between gap-3 p-2.5 ${locked ? 'opacity-60 grayscale-[0.6]' : ''}`}
                     >
                       <div className="flex items-center gap-3">
                         <div className="farm-card-art w-16 h-16 flex items-center justify-center shrink-0">
@@ -741,7 +950,7 @@ export function GameHud({
                         <div>
                           <div className="font-black text-sm text-[#381d07]">{crop.name}</div>
                           <div className="text-[11px] font-bold text-[#754f27]">
-                            Ріст: {crop.growDurationSec}с · Врожай: +{crop.harvestYield}
+                            Ріст: {formatSeconds(crop.growDurationSec)} · Врожай: +{crop.harvestYield}
                           </div>
                           <div className="flex items-center gap-1 mt-0.5 text-xs font-black text-[#9e620c]">
                             <CoinIcon className="w-4 h-4" />
@@ -749,14 +958,22 @@ export function GameHud({
                           </div>
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        disabled={!canAfford}
-                        onClick={() => onPlantSeedFromShop(seedPickerPlotId, crop.id)}
-                        className="jelly jelly-green px-4 py-2 text-sm"
-                      >
-                        Посіяти
-                      </button>
+                      {locked ? (
+                        <span className="px-3 py-2 rounded-xl bg-[#e3cfa3] border-2 border-[#b88d4b] text-[11px] font-black text-[#6e4a22] text-center leading-tight">
+                          Рівень
+                          <br />
+                          {crop.unlockLevel}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!canAfford}
+                          onClick={() => onPlantSeedFromShop(seedPickerPlotId, crop.id)}
+                          className="jelly jelly-green px-4 py-2 text-sm"
+                        >
+                          Посіяти
+                        </button>
+                      )}
                     </div>
                   );
                 })}

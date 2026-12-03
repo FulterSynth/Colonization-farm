@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { RESOURCE_ORDER, XP_PER_LEVEL } from '../game/catalog';
 import { colonyAudio } from '../game/audio';
 import type { ColonyState, ResourceKey } from '../game/types';
-import { CoinIcon, RubyIcon, XpStarIcon } from './HudIcons';
+import { CoinIcon, EnergyIcon, RubyIcon, XpStarIcon } from './HudIcons';
+import { getEnergy } from '../game/engine';
 import { ResourceIllustration } from './ShopIllustrations';
 
 /**
@@ -10,7 +11,7 @@ import { ResourceIllustration } from './ShopIllustrations';
  * then fly into the matching HUD counter, which bumps when they land.
  * HUD elements opt in with `data-fly-target="<kind>"`.
  */
-export type FlyKind = 'coins' | 'xp' | 'rubies' | ResourceKey;
+export type FlyKind = 'coins' | 'xp' | 'rubies' | 'energy' | ResourceKey;
 
 interface FlyItem {
   id: string;
@@ -58,6 +59,7 @@ export function spawnRewardsForDelta(
     ['coins', next.coins - prev.coins],
     ['xp', totalXp(next) - totalXp(prev)],
     ['rubies', next.rubies - prev.rubies],
+    ['energy', getEnergy(next) - getEnergy(prev)],
     ...RESOURCE_ORDER.map((k): [FlyKind, number] => [k, (next.resources[k] ?? 0) - (prev.resources[k] ?? 0)]),
   ];
   let offset = 0;
@@ -87,6 +89,7 @@ function FlyIcon({ kind }: { kind: FlyKind }): ReactNode {
   if (kind === 'coins') return <CoinIcon className="w-9 h-9" />;
   if (kind === 'rubies') return <RubyIcon className="w-9 h-9" />;
   if (kind === 'xp') return <XpStarIcon className="w-9 h-9" />;
+  if (kind === 'energy') return <EnergyIcon className="w-9 h-9" />;
   return <ResourceIllustration resourceKey={kind} className="w-10 h-10" />;
 }
 

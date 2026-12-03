@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CROPS, getEffectiveFootprint } from '../catalog';
+import { CROPS, getEffectiveFootprint, RECIPES, RESOURCE_META } from '../catalog';
 import { isUnderConstruction } from '../engine';
 import { TILE_SIZE } from '../terrain';
 import type { CropId, EntityKind, MapEntity, ResourceSize, StationStoredItem } from '../types';
@@ -1296,6 +1296,71 @@ export function buildFarmPlot(
         const bud = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), fruitMat);
         bud.position.set(ox, 0.54, oz);
         group.add(stem, bud);
+      } else if (cropId === 'potato') {
+        // Leafy potato bush with tubers peeking out of the soil
+        for (const [bx, bz, r] of [
+          [0, 0, 0.2],
+          [0.12, 0.1, 0.15],
+          [-0.12, 0.08, 0.14],
+        ] as const) {
+          const leaf = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), leafMat);
+          leaf.position.set(ox + bx, 0.32 + r * 0.4, oz + bz);
+          group.add(leaf);
+        }
+        const flower = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), mats.clothWhite);
+        flower.position.set(ox, 0.58, oz);
+        group.add(flower);
+        for (const [tx, tz] of [
+          [0.2, 0.18],
+          [-0.18, 0.2],
+        ] as const) {
+          const tuber = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), fruitMat);
+          tuber.scale.set(1.25, 0.85, 1);
+          tuber.position.set(ox + tx, 0.17, oz + tz);
+          group.add(tuber);
+        }
+      } else if (cropId === 'corn') {
+        // Tall corn stalk with long leaves and a golden cob
+        const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.07, 1.05, 8), leafMat);
+        stalk.position.set(ox, 0.62, oz);
+        group.add(stalk);
+        for (let li = 0; li < 3; li += 1) {
+          const blade = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.03, 0.09), leafMat);
+          blade.position.set(ox + (li % 2 === 0 ? 0.17 : -0.17), 0.42 + li * 0.2, oz);
+          blade.rotation.z = li % 2 === 0 ? -0.45 : 0.45;
+          blade.rotation.y = li * 0.9;
+          group.add(blade);
+        }
+        const cob = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.24, 5, 10), fruitMat);
+        cob.position.set(ox + 0.09, 0.82, oz + 0.03);
+        cob.rotation.z = -0.3;
+        const husk = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.22, 8), leafMat);
+        husk.position.set(ox + 0.05, 0.68, oz + 0.03);
+        husk.rotation.z = Math.PI - 0.3;
+        const tassel = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.2, 6), mats.foliageYellow);
+        tassel.position.set(ox, 1.22, oz);
+        group.add(cob, husk, tassel);
+      } else if (cropId === 'pumpkin') {
+        // Fat ribbed pumpkin on a vine with big leaves
+        const body = new THREE.Mesh(new THREE.SphereGeometry(0.26, 14, 10), fruitMat);
+        body.scale.set(1.1, 0.78, 1.1);
+        body.position.set(ox, 0.31, oz);
+        group.add(body);
+        const ribMat = new THREE.MeshStandardMaterial({ color: '#c96a12', roughness: 0.55 });
+        for (let ri = 0; ri < 4; ri += 1) {
+          const rib = new THREE.Mesh(new THREE.TorusGeometry(0.255, 0.022, 6, 16), ribMat);
+          rib.scale.set(1.1, 0.78, 1.1);
+          rib.rotation.y = (ri / 4) * Math.PI;
+          rib.position.set(ox, 0.31, oz);
+          group.add(rib);
+        }
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.045, 0.14, 6), mats.woodDark);
+        stem.position.set(ox, 0.56, oz);
+        stem.rotation.z = 0.25;
+        const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 6), leafMat);
+        leaf.scale.set(1.2, 0.3, 1);
+        leaf.position.set(ox - 0.2, 0.2, oz - 0.22);
+        group.add(stem, leaf);
       } else {
         // Golden Wheat sheaf cluster
         const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.72, 8), leafMat);
@@ -1784,32 +1849,123 @@ export function buildStonecutterCamp(
 }
 
 /** Handcrafted Storybook Colony Kitchen / Bakery (3x2 footprint) */
-export function buildKitchen(mats: SharedMaterials): THREE.Group {
+export type KitchenStatus = 'idle' | 'cooking' | 'ready';
+
+/**
+ * Colonists' Field Kitchen (2x2 footprint): a small timber cook-house with a red roof,
+ * a big domed stone oven whose mouth glows while cooking, a chimney and a serving table.
+ * When a dish is ready, it sits on the table under a spinning badge.
+ */
+export function buildKitchen(
+  mats: SharedMaterials,
+  status: KitchenStatus = 'idle',
+  dishHex = '#c98a3d',
+): THREE.Group {
   const group = new THREE.Group();
-  addContactShadow(group, mats.shadowMat, 1.48);
+  addContactShadow(group, mats.shadowMat, 1.3);
 
-  const plinth = new THREE.Mesh(new THREE.BoxGeometry(2.74, 0.22, 1.76), mats.stone);
-  plinth.position.y = 0.11;
-  const body = new THREE.Mesh(new THREE.BoxGeometry(1.66, 1.06, 1.44), mats.stucco);
-  body.position.set(-0.42, 0.74, 0);
-  const roof = createGabledRoofGroup(1.74, 1.48, 0.78, mats.roofRed, mats.woodDark, mats.stucco);
-  roof.position.set(-0.42, 1.28, 0);
-  const door = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.72, 0.06), mats.woodDark);
-  door.position.set(-0.42, 0.58, 0.745);
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.2, 2.3), mats.stone);
+  plinth.position.y = 0.1;
+  group.add(plinth);
 
-  const ovenDome = new THREE.Mesh(new THREE.SphereGeometry(0.5, 14, 10), mats.stoneDark);
-  ovenDome.position.set(0.82, 0.56, -0.15);
-  const fireGlow = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.24, 0.08), mats.lanternGlow);
-  fireGlow.position.set(0.82, 0.44, 0.34);
-  const table = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.44, 0.44), mats.woodLight);
-  table.position.set(0.82, 0.34, 0.58);
-  const loaf = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.18, 4, 8), mats.brass);
-  loaf.rotation.z = Math.PI / 2;
-  loaf.position.set(0.82, 0.62, 0.58);
-  const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 1.08, 10), mats.stone);
-  chimney.position.set(-0.84, 1.88, -0.25);
+  // Cook-house (back-left)
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.95, 1.05), mats.stucco);
+  body.position.set(-0.5, 0.67, -0.52);
+  const roof = createGabledRoofGroup(1.3, 1.12, 0.6, mats.roofRed, mats.woodDark, mats.stucco);
+  roof.position.set(-0.5, 1.14, -0.52);
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.6, 0.06), mats.woodDark);
+  door.position.set(-0.5, 0.5, 0.0);
+  const beamGeo = new THREE.BoxGeometry(0.07, 0.95, 0.07);
+  for (const bx of [-1.08, 0.08]) {
+    const beam = new THREE.Mesh(beamGeo, mats.wood);
+    beam.position.set(bx, 0.67, 0.0);
+    group.add(beam);
+  }
+  const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.9, 10), mats.stoneDark);
+  chimney.position.set(-0.85, 1.75, -0.75);
+  group.add(body, roof, door, chimney);
 
-  group.add(plinth, body, roof, door, ovenDome, fireGlow, table, loaf, chimney);
+  // Smoke puffs while cooking
+  if (status === 'cooking') {
+    const smokeMat = new THREE.MeshStandardMaterial({
+      color: '#f4f1ea',
+      roughness: 1,
+      transparent: true,
+      opacity: 0.82,
+    });
+    for (let i = 0; i < 3; i += 1) {
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.2 + i * 0.08, 10, 8), smokeMat);
+      puff.position.set(-0.85 + i * 0.08, 2.3 + i * 0.28, -0.75 - i * 0.04);
+      puff.name = 'smokePuff';
+      puff.userData.noShadow = true;
+      group.add(puff);
+    }
+    group.userData.hasSmoke = true;
+  }
+
+  // Domed stone oven (right)
+  const ovenBase = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.62, 0.3, 16), mats.stoneDark);
+  ovenBase.position.set(0.52, 0.35, -0.42);
+  const ovenDome = new THREE.Mesh(
+    new THREE.SphereGeometry(0.55, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+    mats.stone,
+  );
+  ovenDome.position.set(0.52, 0.5, -0.42);
+  const mouthMat =
+    status === 'cooking'
+      ? new THREE.MeshStandardMaterial({
+          color: '#ff8a1e',
+          emissive: '#ff6a00',
+          emissiveIntensity: 1.4,
+        })
+      : mats.woodDark;
+  const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.22, 0.1), mouthMat);
+  mouth.position.set(0.52, 0.62, 0.1);
+  const arch = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.05, 6, 12, Math.PI), mats.stoneDark);
+  arch.position.set(0.52, 0.66, 0.12);
+  group.add(ovenBase, ovenDome, mouth, arch);
+
+  // Serving table (front)
+  const table = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.08, 0.5), mats.woodLight);
+  table.position.set(0.45, 0.6, 0.72);
+  const legGeo = new THREE.BoxGeometry(0.07, 0.4, 0.07);
+  for (const lx of [0.08, 0.82]) {
+    for (const lz of [0.52, 0.92]) {
+      const leg = new THREE.Mesh(legGeo, mats.wood);
+      leg.position.set(lx, 0.38, lz);
+      group.add(leg);
+    }
+  }
+  group.add(table);
+
+  // Firewood stack by the oven
+  const logGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.5, 8);
+  for (let i = 0; i < 3; i += 1) {
+    const log = new THREE.Mesh(logGeo, mats.bark);
+    log.rotation.z = Math.PI / 2;
+    log.position.set(0.95, 0.28 + (i === 2 ? 0.14 : 0), -0.95 + (i === 2 ? 0.08 : i * 0.17));
+    group.add(log);
+  }
+
+  if (status === 'ready') {
+    const dishMat = new THREE.MeshStandardMaterial({
+      color: dishHex,
+      roughness: 0.5,
+      emissive: dishHex,
+      emissiveIntensity: 0.15,
+    });
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.18, 0.05, 14), mats.clothWhite);
+    plate.position.set(0.45, 0.67, 0.72);
+    const dish = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), dishMat);
+    dish.scale.set(1.15, 0.9, 1);
+    dish.position.set(0.45, 0.69, 0.72);
+    group.add(plate, dish);
+    const badge = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), mats.lanternGlow);
+    badge.name = 'floatingBadge';
+    badge.position.set(0.3, 1.9, 0.2);
+    group.add(badge);
+  }
+
   enableShadows(group);
   return group;
 }
@@ -1925,6 +2081,9 @@ export function buildGhostPreviewMesh(kind: EntityKind, mats: SharedMaterials): 
     case 'stonecutter_camp':
       group = buildStonecutterCamp(mats, []);
       break;
+    case 'kitchen':
+      group = buildKitchen(mats);
+      break;
     default:
       group = buildFarmPlot(mats);
       break;
@@ -1985,6 +2144,19 @@ export function buildEntityMesh(
       case 'stonecutter_camp':
         group = buildStonecutterCamp(mats, entity.storedItems ?? []);
         break;
+      case 'kitchen': {
+        const recipe = entity.cookRecipeId;
+        const ready =
+          recipe && entity.cookStartedAt
+            ? now - entity.cookStartedAt >= RECIPES[recipe].cookSec * 1000
+            : false;
+        group = buildKitchen(
+          mats,
+          recipe ? (ready ? 'ready' : 'cooking') : 'idle',
+          recipe ? RESOURCE_META[recipe].color : undefined,
+        );
+        break;
+      }
     }
   }
 

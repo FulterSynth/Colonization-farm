@@ -527,6 +527,79 @@
   animation: floatUpFade 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* ---------- Quest-giver bubbles (left edge) ---------- */
+.quest-bubble {
+  position: relative;
+  width: 3.6rem;
+  height: 3.6rem;
+  padding: 0;
+  border-radius: 999px;
+  overflow: visible;
+  background: #fff7dd;
+  border: 3px solid #4a2508;
+  box-shadow:
+    0 0 0 3px #e8a04a,
+    0 0 0 5.5px #4a2508,
+    0 6px 0 2px #3a1c05,
+    0 10px 14px rgba(10, 6, 2, 0.4);
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+.quest-bubble > svg {
+  border-radius: 999px;
+}
+.quest-bubble:hover {
+  transform: translateY(-2px) scale(1.06);
+}
+.quest-bubble:active {
+  transform: scale(0.94);
+}
+.quest-bubble-done {
+  animation: quest-wiggle 1.6s ease-in-out infinite;
+}
+.quest-bubble-badge {
+  position: absolute;
+  right: -0.45rem;
+  top: -0.45rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  font-size: 0.95rem;
+  color: #4a2507;
+  background: linear-gradient(180deg, #fff27a 0%, #ffc21a 100%);
+  border: 2.5px solid #4a2508;
+  box-shadow: 0 2px 0 #4a2508;
+}
+.quest-bubble-badge-done {
+  color: #fff;
+  background: linear-gradient(180deg, #7deb4a 0%, #2e9a12 100%);
+}
+@keyframes quest-wiggle {
+  0%, 70%, 100% { transform: rotate(0) scale(1); }
+  76% { transform: rotate(-9deg) scale(1.08); }
+  84% { transform: rotate(8deg) scale(1.08); }
+  92% { transform: rotate(-4deg) scale(1.04); }
+}
+@media (max-width: 639px) {
+  .quest-bubble {
+    width: 3rem;
+    height: 3rem;
+  }
+}
+
+/* Energy counter blinks red when the colonist is exhausted */
+.energy-empty {
+  animation: energy-blink 1s ease-in-out infinite;
+}
+@keyframes energy-blink {
+  0%, 100% { border-color: #5a300b; }
+  50% { border-color: #e2452e; box-shadow: 0 3px 0 #5a300b, 0 0 0 3px rgba(226, 69, 46, 0.45); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-float-pop {
     animation: none;
@@ -1025,7 +1098,7 @@ body[data-tool='none'] canvas[data-hover='ready'] { cursor: url("data:image/svg+
 body[data-tool='none'] canvas[data-hover='hand'] { cursor: pointer; }
 
 @media (prefers-reduced-motion: reduce) {
-  .pop-in, .slide-up-in, .bump, .float-text, .toast-drop, .sunburst, .confetti, .star-pulse, .hud-tool-active, .badge-bubble, .xp-bar-fill::after {
+  .pop-in, .slide-up-in, .bump, .float-text, .toast-drop, .sunburst, .confetti, .star-pulse, .hud-tool-active, .badge-bubble, .xp-bar-fill::after, .quest-bubble-done, .energy-empty {
     animation: none !important;
   }
 }

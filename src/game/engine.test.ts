@@ -1,8 +1,30 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BUILDINGS, CROP_LIST, getEffectiveFootprint, RESOURCE_META, RESOURCE_ORDER } from './catalog';
+import {
+  BUILDINGS,
+  CROP_LIST,
+  ENERGY_REGEN_MS,
+  getEffectiveFootprint,
+  MAX_ENERGY,
+  RECIPE_LIST,
+  RECIPES,
+  RESOURCE_META,
+  RESOURCE_ORDER,
+} from './catalog';
+import { getActiveQuests, isQuestComplete, QUEST_BY_ID } from './quests';
+import { parseColonyState } from './storage';
 import {
   adminCollectAllStations,
+  claimDailyBonus,
+  claimQuest,
+  collectCooking,
+  eatFood,
+  getDailyBonusDay,
+  getEnergy,
+  hammerConstruction,
+  NO_ENERGY_TOAST,
+  refillEnergyWithRubies,
+  startCooking,
   adminFillStationPiles,
   adminGrantResources,
   collectStationStorage,
@@ -34,33 +56,144 @@ import {
   findWalkPath,
 } from './pathfinding';
 
-test('clean slate: exact 5 resources, 3 buildings, wheat crop only, zero quests', () => {
-  assert.deepEqual(RESOURCE_ORDER, ['wood', 'tropicalWood', 'tropicalLeaves', 'stone', 'wheat']);
-  assert.deepEqual(Object.keys(RESOURCE_META).sort(), [
-    'stone',
-    'tropicalLeaves',
-    'tropicalWood',
-    'wheat',
-    'wood',
-  ]);
-  assert.deepEqual(
-    BUILDINGS.map((b) => b.kind),
-    ['lumberjack_hut', 'stonecutter_camp', 'plot'],
-  );
+test('catalog: 4 crops, 4 dishes, kitchen in the market, quests start at the first harvest', () => {
   assert.deepEqual(
     CROP_LIST.map((c) => c.id),
-    ['wheat'],
+    ['wheat', 'potato', 'corn', 'pumpkin'],
   );
+  assert.deepEqual(
+    BUILDINGS.map((b) => b.kind),
+    ['lumberjack_hut', 'stonecutter_camp', 'plot', 'kitchen'],
+  );
+  for (const key of RESOURCE_ORDER) assert.ok(RESOURCE_META[key], `meta for ${key}`);
+  for (const r of RECIPE_LIST) {
+    assert.equal(RESOURCE_META[r.id].kind, 'food');
+    assert.ok((RESOURCE_META[r.id].energy ?? 0) > 0);
+  }
 
   const st = createInitialState('Тест');
-  assert.equal('quests' in st, false);
-  assert.deepEqual(Object.keys(st.resources).sort(), [
-    'stone',
-    'tropicalLeaves',
-    'tropicalWood',
-    'wheat',
-    'wood',
-  ]);
+  assert.equal(st.energy, MAX_ENERGY(1));
+  assert.deepEqual(Object.keys(st.resources).sort(), [...RESOURCE_ORDER].sort());
+  const active = getActiveQuests(st).map((q) => q.id);
+  assert.ok(active.includes('q_first_harvest'));
+  assert.ok(active.includes('q_wood'));
+  assert.ok(!active.includes('q_kitchen'), 'kitchen quest waits for level 2');
+});
+
+test('energy: hands-on actions cost energy, it regenerates and food refills it', () => {
+  const t0 = Date.now();
+  let st = createInitialState('Енергія');
+  st = { ...st, energy: 1, energyUpdatedAt: t0 };
+  st = plantCrop(st, 'plot_3', 'wheat', t0).state;
+  st = plantCrop(st, 'plot_2', 'wheat', t0).state;
+
+  const first = harvestPlot(st, 'plot_3', t0 + 31_000);
+  assert.equal(first.changed, true);
+  assert.equal(getEnergy(first.state, t0 + 31_000), 0);
+
+  const blocked = harvestPlot(first.state, 'plot_2', t0 + 31_000);
+  assert.equal(blocked.changed, false);
+  assert.equal(blocked.toast, NO_ENERGY_TOAST);
+
+  // One minute later one point has come back
+  const later = t0 + 31_000 + ENERGY_REGEN_MS;
+  assert.equal(getEnergy(first.state, later), 1);
+  assert.equal(harvestPlot(first.state, 'plot_2', later).changed, true);
+
+  // Eating bread restores energy
+  const ate = eatFood(first.state, 'bread', t0 + 31_000);
+  assert.equal(ate.changed, true);
+  assert.equal(getEnergy(ate.state, t0 + 31_000), RESOURCE_META.bread.energy);
+  assert.equal(ate.state.resources.bread, first.state.resources.bread - 1);
+
+  // Rubies refill to the cap
+  const refilled = refillEnergyWithRubies(first.state, t0 + 31_000);
+  assert.equal(getEnergy(refilled.state, t0 + 31_000), MAX_ENERGY(1));
+});
+
+test('locked crops and buildings wait for their level', () => {
+  const st = createInitialState('Новачок');
+  assert.equal(plantCrop(st, 'plot_3', 'pumpkin').changed, false);
+  const kitchenTry = placeBuilding({ ...st, coins: 9999 }, 'kitchen', 0, 0);
+  assert.equal(kitchenTry.changed, false);
+});
+
+test('quests: progress counts after activation and claiming pays out and unlocks the next one', () => {
+  const t0 = Date.now();
+  // plot_1 and plot_2 start already sown with wheat; sow the empty plot_3 too
+  let st = plantCrop(createInitialState('Квест'), 'plot_3', 'wheat', t0).state;
+  assert.equal(claimQuest(st, 'q_first_harvest').changed, false);
+  for (const plot of ['plot_1', 'plot_2', 'plot_3']) {
+    const res = harvestPlot(st, plot, t0 + 31_000);
+    assert.equal(res.changed, true, `harvest ${plot}`);
+    st = res.state;
+  }
+  const quest = getActiveQuests(st).find((q) => q.id === 'q_first_harvest')!;
+  assert.equal(isQuestComplete(st, quest), true);
+
+  const coinsBefore = st.coins;
+  const claimed = claimQuest(st, 'q_first_harvest');
+  assert.equal(claimed.changed, true);
+  assert.equal(claimed.state.coins, coinsBefore + (quest.reward.coins ?? 0));
+  const nextIds = getActiveQuests(claimed.state).map((q) => q.id);
+  assert.ok(nextIds.includes('q_dig'));
+  assert.ok(!nextIds.includes('q_first_harvest'));
+  // The new "dig" quest starts from zero even though nothing was dug before it unlocked
+  assert.equal(isQuestComplete(claimed.state, QUEST_BY_ID.q_dig), false);
+});
+
+test('kitchen: build, cook bread from wheat, collect it after the timer', () => {
+  const t0 = Date.now();
+  let st = createInitialState('Кухар');
+  st = { ...st, level: 2, coins: 1000, resources: { ...st.resources, wheat: 6, wood: 20, stone: 20 } };
+  const placed = placeBuilding(st, 'kitchen', 0, 0);
+  assert.equal(placed.changed, true, placed.toast);
+  st = placed.state;
+  const kitchenId = st.islands.home.entities.find((e) => e.kind === 'kitchen')!.id;
+
+  assert.equal(startCooking(st, kitchenId, 'bread', t0).changed, false, 'not built yet');
+  for (let i = 0; i < 3; i += 1) st = hammerConstruction(st, kitchenId).state;
+  assert.equal(st.counters['build:kitchen'], 1);
+
+  const cooking = startCooking(st, kitchenId, 'bread', t0);
+  assert.equal(cooking.changed, true);
+  assert.equal(cooking.state.resources.wheat, 3);
+  assert.equal(startCooking(cooking.state, kitchenId, 'bread', t0).changed, false, 'oven busy');
+
+  assert.equal(collectCooking(cooking.state, kitchenId, t0 + 10_000).changed, false);
+  const done = collectCooking(cooking.state, kitchenId, t0 + RECIPES.bread.cookSec * 1000 + 1);
+  assert.equal(done.changed, true);
+  assert.equal(done.state.resources.bread, st.resources.bread + 1);
+  assert.equal(done.state.counters['cook:bread'], 1);
+});
+
+test('daily gift: once per day, streak grows on consecutive days and resets after a gap', () => {
+  const day1 = new Date(2026, 11, 3, 12).getTime();
+  const DAY = 24 * 60 * 60 * 1000;
+  let st = createInitialState('Щодня');
+  assert.equal(getDailyBonusDay(st, day1), 1);
+  st = claimDailyBonus(st, day1).state;
+  assert.equal(getDailyBonusDay(st, day1 + 1000), null);
+  assert.equal(claimDailyBonus(st, day1 + 1000).changed, false);
+  assert.equal(getDailyBonusDay(st, day1 + DAY), 2);
+  st = claimDailyBonus(st, day1 + DAY).state;
+  assert.equal(getDailyBonusDay(st, day1 + 3 * DAY), 1, 'missed a day');
+});
+
+test('saves from before accounts (version 8 and 9) still load and get the new fields', () => {
+  const old = createInitialState('Старий') as unknown as Record<string, unknown>;
+  for (const version of [8, 9]) {
+    const legacy: Record<string, unknown> = { ...old, version, coins: 777 };
+    delete legacy.energy;
+    delete legacy.counters;
+    delete legacy.quests;
+    delete legacy.daily;
+    const parsed = parseColonyState(JSON.stringify(legacy));
+    assert.ok(parsed, `version ${version} parses`);
+    assert.equal(parsed!.coins, 777);
+    assert.equal(parsed!.energy, MAX_ENERGY(parsed!.level));
+    assert.ok(getActiveQuests(parsed!).length > 0);
+  }
 });
 
 test('starter islands have zero overlapping footprints with 3x3 worker dirt yards', () => {
@@ -192,7 +325,7 @@ test('stonecutter stacks stone into 3x3 piles and collects cleanly', () => {
   assert.equal(col.state.resources.stone, startStone + 1);
 });
 
-test('wheat planting, harvesting, and selling exact 5 resources', () => {
+test('wheat planting, harvesting, and selling resources', () => {
   let st = createInitialState('Фермер');
   const t0 = 2_000_000;
   const planted = plantCrop(st, 'plot_3', 'wheat', t0);

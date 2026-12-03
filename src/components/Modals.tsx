@@ -15,12 +15,19 @@ import {
 import {
   BUILDING_BY_KIND,
   BUILDINGS,
+  ENERGY_REFILL_RUBY_COST,
+  MAX_ENERGY,
   RESOURCE_META,
   RESOURCE_ORDER,
 } from '../game/catalog';
-import { isAdminPlayerName } from '../game/engine';
+import {
+  formatDurationMmSs,
+  getEnergy,
+  getEnergyNextInMs,
+  isAdminPlayerName,
+} from '../game/engine';
 import type { ActiveModal, ColonyState, EntityKind, ResourceKey } from '../game/types';
-import { CoinIcon, RubyIcon, StoneIcon, WoodIcon } from './HudIcons';
+import { CoinIcon, EnergyIcon, RubyIcon, StoneIcon, WoodIcon } from './HudIcons';
 import { BuildingIllustration, ResourceIllustration } from './ShopIllustrations';
 
 interface ModalsProps {
@@ -31,6 +38,9 @@ interface ModalsProps {
   onStartBuild: (kind: EntityKind) => void;
   onStartPlaceStored: (kind: EntityKind) => void;
   onSellResource: (key: ResourceKey, qty: number) => void;
+  onEatFood: (key: ResourceKey) => void;
+  onRefillEnergy: () => void;
+  now: number;
   onAdminAction: (
     action:
       | 'resources'
@@ -53,10 +63,13 @@ export function Modals({
   onStartBuild,
   onStartPlaceStored,
   onSellResource,
+  onEatFood,
+  onRefillEnergy,
+  now,
   onAdminAction,
 }: ModalsProps) {
   const [shopTab, setShopTab] = useState<'buy' | 'sell'>('buy');
-  const [shopCat, setShopCat] = useState<'all' | 'worker' | 'farm'>('all');
+  const [shopCat, setShopCat] = useState<'all' | 'worker' | 'farm' | 'production'>('all');
   const [storageTab, setStorageTab] = useState<'resources' | 'buildings'>('resources');
 
   if (!modal) return null;
@@ -69,7 +82,14 @@ export function Modals({
       ? 'Ринок'
       : modal === 'storage'
         ? 'Склад'
-        : 'Адмін-панель';
+        : modal === 'energy'
+          ? 'Енергія'
+          : 'Адмін-панель';
+  const stockedKeys = RESOURCE_ORDER.filter((k) => (state.resources[k] ?? 0) > 0);
+  const foodKeys = RESOURCE_ORDER.filter((k) => RESOURCE_META[k].kind === 'food');
+  const energyNow = getEnergy(state, now);
+  const energyMax = MAX_ENERGY(state.level);
+  const energyNextMs = getEnergyNextInMs(state, now);
 
   const filteredBuildings = BUILDINGS.filter((b) =>
     shopCat === 'all' ? true : b.category === shopCat,
@@ -93,7 +113,11 @@ export function Modals({
       >
         <div
           className={`absolute -top-7 left-1/2 -translate-x-1/2 z-10 ribbon ${
-            modal === 'shop' ? 'ribbon-green' : modal === 'storage' ? 'ribbon-blue' : 'ribbon-purple'
+            modal === 'shop' || modal === 'energy'
+              ? 'ribbon-green'
+              : modal === 'storage'
+                ? 'ribbon-blue'
+                : 'ribbon-purple'
           }`}
         >
           {modal === 'admin' && <Crown className="w-6 h-6 text-[#ffe14d] drop-shadow-[0_2px_0_#36095e]" />}
@@ -140,6 +164,7 @@ export function Modals({
                         { id: 'all', label: 'Усі' },
                         { id: 'worker', label: 'Помічники' },
                         { id: 'farm', label: 'Ферма' },
+                        { id: 'production', label: 'Кухня' },
                       ] as const
                     ).map((cat) => (
                       <button
@@ -158,7 +183,9 @@ export function Modals({
               {shopTab === 'buy' ? (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
                   {filteredBuildings.map((b) => {
+                    const lockedLevel = (b.unlockLevel ?? 1) > state.level ? b.unlockLevel : null;
                     const affordable =
+                      !lockedLevel &&
                       state.coins >= b.costCoins &&
                       state.resources.wood >= b.costWood &&
                       state.resources.stone >= b.costStone;
@@ -210,7 +237,7 @@ export function Modals({
                             onClick={() => onStartBuild(b.kind)}
                             className="jelly jelly-green w-full py-2 text-sm"
                           >
-                            Купити
+                            {lockedLevel ? `Рівень ${lockedLevel}` : 'Купити'}
                           </button>
                         </div>
                       </div>
@@ -219,7 +246,12 @@ export function Modals({
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-3">
-                  {RESOURCE_ORDER.map((key) => {
+                  {stockedKeys.length === 0 && (
+                    <div className="sm:col-span-2 py-8 text-center text-sm font-bold text-[#754f27]">
+                      Склад порожній — зберіть урожай або ресурси!
+                    </div>
+                  )}
+                  {stockedKeys.map((key) => {
                     const meta = RESOURCE_META[key];
                     const have = state.resources[key] ?? 0;
                     return (
@@ -280,7 +312,7 @@ export function Modals({
                   onClick={() => setStorageTab('resources')}
                   className={`tab-wood ${storageTab === 'resources' ? 'tab-wood-active' : ''}`}
                 >
-                  Ресурси (5)
+                  Ресурси ({stockedKeys.length})
                 </button>
                 <button
                   type="button"
@@ -293,7 +325,12 @@ export function Modals({
 
               {storageTab === 'resources' ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-3">
-                  {RESOURCE_ORDER.map((key) => {
+                  {stockedKeys.length === 0 && (
+                    <div className="sm:col-span-2 py-8 text-center text-sm font-bold text-[#754f27]">
+                      Склад порожній — зберіть урожай або ресурси!
+                    </div>
+                  )}
+                  {stockedKeys.map((key) => {
                     const meta = RESOURCE_META[key];
                     const have = state.resources[key] ?? 0;
                     return (
@@ -316,15 +353,26 @@ export function Modals({
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          disabled={have < 1}
-                          onClick={() => onSellResource(key, 1)}
-                          className="jelly jelly-orange px-3 py-1.5 text-xs shrink-0"
-                        >
-                          Продати <CoinIcon className="w-4 h-4" />
-                          {meta.sellValue}
-                        </button>
+                        <div className="flex flex-col gap-1 shrink-0">
+                          {meta.energy && (
+                            <button
+                              type="button"
+                              onClick={() => onEatFood(key)}
+                              className="jelly jelly-green px-3 py-1.5 text-xs"
+                            >
+                              З’їсти <EnergyIcon className="w-4 h-4" />+{meta.energy}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={have < 1}
+                            onClick={() => onSellResource(key, 1)}
+                            className="jelly jelly-orange px-3 py-1.5 text-xs"
+                          >
+                            Продати <CoinIcon className="w-4 h-4" />
+                            {meta.sellValue}
+                          </button>
+                        </div>
                       </div>
                     );
                   })}
@@ -362,6 +410,73 @@ export function Modals({
                   })}
                 </div>
               )}
+            </div>
+          )}
+
+          {/* ==================== ENERGY (ЕНЕРГІЯ) ==================== */}
+          {modal === 'energy' && (
+            <div data-testid="energy-window">
+              <div className="flex items-center gap-3 pb-3 border-b-2 border-dashed border-[#d9b47a]">
+                <EnergyIcon className="w-14 h-14 shrink-0 drop-shadow-[0_3px_0_rgba(60,30,5,0.45)]" />
+                <div className="flex-1 min-w-0">
+                  <div className="text-2xl font-black text-[#4a2507] tabular-nums leading-none">
+                    {energyNow} <span className="text-base text-[#8a5a24]">/ {energyMax}</span>
+                  </div>
+                  <div className="mt-1 text-xs font-bold text-[#754f27]">
+                    {energyNextMs > 0
+                      ? `+1 енергія кожну хвилину · наступна через ${formatDurationMmSs(energyNextMs)}`
+                      : 'Енергія повна! Вскопуйте, збирайте врожай і рубайте ліс.'}
+                  </div>
+                  <div className="mt-0.5 text-[11px] font-semibold text-[#8a6a3e]">
+                    Вскопати грядку, зібрати врожай, замовити дерево чи камінь, ударити молотком — 1 енергія.
+                  </div>
+                </div>
+              </div>
+
+              <h3 className="mt-3 font-black text-sm text-[#4a2507]">З’їсти страву з кухні</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-2">
+                {foodKeys.map((key) => {
+                  const meta = RESOURCE_META[key];
+                  const have = state.resources[key] ?? 0;
+                  return (
+                    <div key={key} className={`farm-card flex items-center justify-between gap-2 p-2 ${have < 1 ? 'opacity-60' : ''}`}>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="farm-card-art w-12 h-12 flex items-center justify-center shrink-0">
+                          <ResourceIllustration resourceKey={key} className="w-10 h-10" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-black text-[13px] text-[#381d07] leading-tight">{meta.name}</div>
+                          <div className="text-[11px] font-bold text-[#754f27]">Є: {have} шт.</div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        data-testid={`eat-${key}`}
+                        disabled={have < 1}
+                        onClick={() => onEatFood(key)}
+                        className="jelly jelly-green px-3 py-1.5 text-xs shrink-0"
+                      >
+                        <EnergyIcon className="w-4 h-4" />+{meta.energy}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="mt-2 text-[11px] font-semibold text-[#8a6a3e]">
+                Страви готує Польова кухня (Ринок, з 2 рівня). Новий рівень і щоденний подарунок теж дають енергію.
+              </p>
+
+              <div className="mt-3 flex items-center justify-between gap-2 farm-card p-2.5">
+                <div className="text-sm font-black text-[#4a2507]">Повна енергія одразу</div>
+                <button
+                  type="button"
+                  disabled={energyNow >= energyMax || state.rubies < ENERGY_REFILL_RUBY_COST}
+                  onClick={onRefillEnergy}
+                  className="jelly jelly-pink px-3.5 py-1.5 text-sm"
+                >
+                  {ENERGY_REFILL_RUBY_COST} <RubyIcon className="w-4 h-4" />
+                </button>
+              </div>
             </div>
           )}
 

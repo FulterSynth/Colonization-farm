@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { CropId, EntityKind, ResourceKey } from '../types';
 import {
   buildFarmPlot,
+  buildKitchen,
   buildLumberjackHut,
   buildStonecutterCamp,
   createOrganicBlobGeo,
@@ -9,19 +10,14 @@ import {
   type SharedMaterials,
 } from './models';
 import { createIslandTextures } from './textures';
+import { RESOURCE_ORDER } from '../catalog';
 
 const previewCache = new Map<string, string>();
 let allPreviewsGenerated = false;
 
-const ALL_PREVIEW_BUILDINGS: EntityKind[] = ['lumberjack_hut', 'stonecutter_camp', 'plot'];
-const ALL_PREVIEW_CROPS: CropId[] = ['wheat'];
-const ALL_PREVIEW_RESOURCES: ResourceKey[] = [
-  'wood',
-  'tropicalWood',
-  'tropicalLeaves',
-  'stone',
-  'wheat',
-];
+const ALL_PREVIEW_BUILDINGS: EntityKind[] = ['lumberjack_hut', 'stonecutter_camp', 'plot', 'kitchen'];
+const ALL_PREVIEW_CROPS: CropId[] = ['wheat', 'potato', 'corn', 'pumpkin'];
+const ALL_PREVIEW_RESOURCES: ResourceKey[] = RESOURCE_ORDER;
 
 function buildBuildingPreviewModel(kind: EntityKind, mats: SharedMaterials): THREE.Group {
   switch (kind) {
@@ -43,6 +39,8 @@ function buildBuildingPreviewModel(kind: EntityKind, mats: SharedMaterials): THR
         { res: 'stone' },
         { res: 'stone' },
       ]);
+    case 'kitchen':
+      return buildKitchen(mats, 'ready', '#c98a3d');
     case 'plot':
     default:
       return buildFarmPlot(mats, 'wheat', 3);
@@ -143,6 +141,133 @@ function buildResourcePreviewModel(resKey: ResourceKey, mats: SharedMaterials): 
     const r3 = new THREE.Mesh(createOrganicBlobGeo(0.36, 9, 0.15, 0.8), mats.cliffRock);
     r3.position.set(0.08, 0.78, 0.02);
     g.add(r1, r2, r3);
+    return g;
+  }
+
+  const std = (color: string, roughness = 0.55) =>
+    new THREE.MeshStandardMaterial({ color, roughness });
+
+  if (resKey === 'potato') {
+    const mat = std('#c8955a', 0.8);
+    for (const [x, y, z, r] of [
+      [-0.3, 0.3, 0.1, 0.34],
+      [0.32, 0.28, -0.05, 0.3],
+      [0.02, 0.62, 0.02, 0.3],
+    ] as const) {
+      const p = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), mat);
+      p.scale.set(1.3, 0.85, 1);
+      p.position.set(x, y, z);
+      g.add(p);
+    }
+    return g;
+  }
+
+  if (resKey === 'corn') {
+    const kernel = std('#ffd23a', 0.45);
+    const husk = std('#6fba3a', 0.7);
+    for (const [x, rot] of [
+      [-0.22, 0.25],
+      [0.22, -0.2],
+    ] as const) {
+      const cob = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.75, 6, 12), kernel);
+      cob.position.set(x, 0.62, 0);
+      cob.rotation.z = rot;
+      const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.6, 8), husk);
+      leaf.position.set(x + rot * 0.6, 0.2, 0);
+      leaf.rotation.z = Math.PI + rot;
+      g.add(cob, leaf);
+    }
+    return g;
+  }
+
+  if (resKey === 'pumpkin') {
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.62, 18, 14), std('#f08a24', 0.5));
+    body.scale.set(1.15, 0.8, 1.15);
+    body.position.y = 0.5;
+    g.add(body);
+    const ribMat = std('#c96a12');
+    for (let i = 0; i < 5; i += 1) {
+      const rib = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.045, 6, 22), ribMat);
+      rib.scale.set(1.15, 0.8, 1.15);
+      rib.rotation.y = (i / 5) * Math.PI;
+      rib.position.y = 0.5;
+      g.add(rib);
+    }
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 0.32, 8), mats.woodDark);
+    stem.position.y = 1.06;
+    stem.rotation.z = 0.3;
+    g.add(stem);
+    return g;
+  }
+
+  if (resKey === 'bread') {
+    const loaf = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 0.7, 8, 16), std('#c98a3d', 0.6));
+    loaf.rotation.z = Math.PI / 2;
+    loaf.scale.set(1, 1, 0.8);
+    loaf.position.y = 0.42;
+    g.add(loaf);
+    const cutMat = std('#f3d39a', 0.7);
+    for (const x of [-0.35, 0, 0.35]) {
+      const cut = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.5), cutMat);
+      cut.position.set(x, 0.8, 0);
+      cut.rotation.y = 0.5;
+      g.add(cut);
+    }
+    return g;
+  }
+
+  if (resKey === 'potatoSoup' || resKey === 'pumpkinPorridge') {
+    const isSoup = resKey === 'potatoSoup';
+    const bowlMat = isSoup ? mats.woodLight : std('#b5643a', 0.7);
+    const bowl = new THREE.Mesh(
+      new THREE.SphereGeometry(0.72, 18, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
+      bowlMat,
+    );
+    bowl.position.y = 0.72;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.07, 8, 24), bowlMat);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.72;
+    const food = new THREE.Mesh(
+      new THREE.CircleGeometry(0.66, 24),
+      std(isSoup ? '#e9c165' : '#f28c2a', 0.4),
+    );
+    food.rotation.x = -Math.PI / 2;
+    food.position.y = 0.66;
+    g.add(bowl, rim, food);
+    const bits = std(isSoup ? '#c8955a' : '#ffe2a8', 0.5);
+    for (const [x, z] of [
+      [-0.25, 0.1],
+      [0.2, -0.2],
+      [0.15, 0.28],
+    ] as const) {
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), bits);
+      b.position.set(x, 0.68, z);
+      g.add(b);
+    }
+    if (isSoup) {
+      const spoon = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.9, 6), mats.woodDark);
+      spoon.position.set(0.3, 0.95, 0);
+      spoon.rotation.z = -0.7;
+      g.add(spoon);
+    }
+    return g;
+  }
+
+  if (resKey === 'cornPie') {
+    const crust = std('#d99a4a', 0.6);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.66, 0.32, 24), crust);
+    base.position.y = 0.16;
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.06, 24), std('#f6c64a', 0.45));
+    top.position.y = 0.33;
+    g.add(base, top);
+    const lattice = std('#e8b061', 0.6);
+    for (const x of [-0.35, 0, 0.35]) {
+      const a = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.06, 1.3), lattice);
+      a.position.set(x, 0.38, 0);
+      const b = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.06, 0.1), lattice);
+      b.position.set(0, 0.39, x);
+      g.add(a, b);
+    }
     return g;
   }
 

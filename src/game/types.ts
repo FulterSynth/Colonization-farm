@@ -1,9 +1,14 @@
 export type IslandId = 'home' | 'treasure' | 'emerald';
 
-/** Exact 5 game resources */
-export type ResourceKey = 'wood' | 'tropicalWood' | 'tropicalLeaves' | 'stone' | 'wheat';
+export type CropId = 'wheat' | 'potato' | 'corn' | 'pumpkin';
 
-export type CropId = 'wheat';
+/** Dishes cooked in the Field Kitchen (eaten for energy or sold) */
+export type FoodId = 'bread' | 'potatoSoup' | 'cornPie' | 'pumpkinPorridge';
+
+export type MaterialKey = 'wood' | 'tropicalWood' | 'tropicalLeaves' | 'stone';
+
+/** Materials + harvested crops + cooked food */
+export type ResourceKey = MaterialKey | CropId | FoodId;
 
 export type ResourceSize = 'small' | 'medium' | 'large';
 
@@ -18,7 +23,8 @@ export type EntityKind =
   | 'rock_gold'
   | 'plot'
   | 'lumberjack_hut'
-  | 'stonecutter_camp';
+  | 'stonecutter_camp'
+  | 'kitchen';
 
 export type RotationStep = 0 | 1 | 2 | 3;
 
@@ -55,6 +61,9 @@ export interface MapEntity {
   lastWorkAt?: number;
   /** Up to 9 items stacked in 3 piles of 3 on the dirt work yard; at 9/9 worker rests on lounger! */
   storedItems?: StationStoredItem[];
+  /** Kitchen-specific: the dish being cooked and when it started */
+  cookRecipeId?: FoodId;
+  cookStartedAt?: number;
 }
 
 export interface IslandMapState {
@@ -72,6 +81,19 @@ export interface PlayerStats {
   stationsCollected: number;
 }
 
+/** Quest progress: baselines are counter values captured when a quest became active */
+export interface QuestLogState {
+  claimed: string[];
+  baselines: Record<string, Record<string, number>>;
+}
+
+export interface DailyBonusState {
+  /** Local date (YYYY-MM-DD) of the last claimed daily gift */
+  lastDay: string | null;
+  /** Consecutive days claimed (1..5, wraps) */
+  streak: number;
+}
+
 export interface ColonyState {
   version: number;
   playerName: string;
@@ -79,6 +101,13 @@ export interface ColonyState {
   xp: number;
   coins: number;
   rubies: number;
+  /** Energy stored at `energyUpdatedAt`; regenerates over time up to the level cap */
+  energy: number;
+  energyUpdatedAt: number;
+  /** Generic action counters used by quests (e.g. "harvest:wheat", "cook:bread", "dig") */
+  counters: Record<string, number>;
+  quests: QuestLogState;
+  daily: DailyBonusState;
   activeIsland: IslandId;
   resources: Record<ResourceKey, number>;
   /** Buildings packed into storage via the "На склад" tool */
@@ -98,13 +127,15 @@ export interface CropDef {
   sellValue: number;
   colorHex: string;
   accentHex: string;
+  /** Player level needed to plant it */
+  unlockLevel: number;
 }
 
 export interface BuildingDef {
   kind: EntityKind;
   name: string;
   description: string;
-  category: 'worker' | 'farm';
+  category: 'worker' | 'farm' | 'production';
   sizeW: number;
   sizeD: number;
   costCoins: number;
@@ -116,6 +147,38 @@ export interface BuildingDef {
   canStore: boolean;
   canMove: boolean;
   canSell: boolean;
+  /** Player level needed to buy it (default 1) */
+  unlockLevel?: number;
+}
+
+export interface RecipeDef {
+  id: FoodId;
+  name: string;
+  inputs: Partial<Record<ResourceKey, number>>;
+  cookSec: number;
+  xp: number;
+  unlockLevel: number;
+}
+
+export type QuestGiverId = 'captain' | 'cook' | 'carpenter';
+
+export interface QuestGoal {
+  counter: string;
+  target: number;
+  label: string;
+}
+
+export interface QuestDef {
+  id: string;
+  giver: QuestGiverId;
+  title: string;
+  text: string;
+  goals: QuestGoal[];
+  reward: { coins?: number; xp?: number; rubies?: number; energy?: number };
+  requires?: string[];
+  minLevel?: number;
+  /** Short hint shown in the quest window */
+  hint?: string;
 }
 
 export interface IslandDef {
@@ -146,7 +209,7 @@ export interface EngineResult {
   toast?: string;
 }
 
-export type ActiveModal = 'shop' | 'storage' | 'admin' | null;
+export type ActiveModal = 'shop' | 'storage' | 'admin' | 'energy' | null;
 
 export interface HeroQueuedTask {
   id: string;
@@ -161,3 +224,4 @@ export interface HeroQueuedTask {
   rotation?: RotationStep;
   cropId?: CropId;
 }
+

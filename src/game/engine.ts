@@ -2,12 +2,17 @@ import {
   BUILDING_BY_KIND,
   BUILDINGS,
   CROPS,
+  ENERGY_REFILL_RUBY_COST,
+  ENERGY_REGEN_MS,
   getEffectiveFootprint,
   ISLANDS,
+  MAX_ENERGY,
+  RECIPES,
   RESOURCE_META,
   RESOURCE_ORDER,
   XP_PER_LEVEL,
 } from './catalog';
+import { isQuestComplete, QUEST_BY_ID, syncQuests } from './quests';
 import {
   getTerrainHeight,
   isInsideIslandLand,
@@ -20,6 +25,7 @@ import type {
   ColonyState,
   CropId,
   EntityKind,
+  FoodId,
   GameFeedbackEvent,
   IslandId,
   IslandMapState,
@@ -37,8 +43,8 @@ export interface EngineResult {
   toast?: string;
 }
 
-/** 15 real minutes per single resource harvest cycle (900,000 ms) */
-export const WORKER_HARVEST_DURATION_MS = 15 * 60 * 1000;
+/** 3 real minutes per single resource harvest cycle */
+export const WORKER_HARVEST_DURATION_MS = 3 * 60 * 1000;
 
 /** Each worker dirt yard holds 3 piles × 3 items = 9 total resources before resting on the beach lounger */
 export const STATION_MAX_PILES = 3;
@@ -67,13 +73,14 @@ function makeEvent(
 }
 
 export function createEmptyResources(): Record<ResourceKey, number> {
-  return {
-    wood: 10,
-    tropicalWood: 4,
-    tropicalLeaves: 4,
-    stone: 8,
-    wheat: 4,
-  };
+  const res = Object.fromEntries(RESOURCE_ORDER.map((k) => [k, 0])) as Record<ResourceKey, number>;
+  res.wood = 10;
+  res.tropicalWood = 4;
+  res.tropicalLeaves = 4;
+  res.stone = 8;
+  res.wheat = 4;
+  res.bread = 1;
+  return res;
 }
 
 export function isNaturalTree(kind: EntityKind): boolean {
@@ -533,13 +540,18 @@ function makeEmeraldIslandEntities(): MapEntity[] {
 
 export function createInitialState(playerName = 'Колоніст'): ColonyState {
   const cleanName = playerName.trim().slice(0, 18) || 'Колоніст';
-  return {
-    version: 9,
+  const state: ColonyState = {
+    version: 10,
     playerName: cleanName,
     level: 1,
     xp: 0,
     coins: 280,
     rubies: 15,
+    energy: MAX_ENERGY(1),
+    energyUpdatedAt: Date.now(),
+    counters: {},
+    quests: { claimed: [], baselines: {} },
+    daily: { lastDay: null, streak: 0 },
     activeIsland: 'home',
     resources: createEmptyResources(),
     storedBuildings: {},
@@ -558,6 +570,8 @@ export function createInitialState(playerName = 'Колоніст'): ColonyState
     },
     lastSavedAt: Date.now(),
   };
+  syncQuests(state);
+  return state;
 }
 
 function cloneState(state: ColonyState): ColonyState {
@@ -566,6 +580,14 @@ function cloneState(state: ColonyState): ColonyState {
     resources: { ...state.resources },
     storedBuildings: { ...state.storedBuildings },
     stats: { ...state.stats },
+    counters: { ...state.counters },
+    quests: {
+      claimed: [...state.quests.claimed],
+      baselines: Object.fromEntries(
+        Object.entries(state.quests.baselines).map(([k, v]) => [k, { ...v }]),
+      ),
+    },
+    daily: { ...state.daily },
     islands: {
       home: {
         ...state.islands.home,
@@ -602,13 +624,196 @@ export const LEVEL_UP_RUBIES = 2;
 function addXp(state: ColonyState, amount: number, events: GameFeedbackEvent[], gx = 0, gz = 0): void {
   if (amount <= 0) return;
   state.xp += amount;
+  let leveled = false;
   while (state.xp >= XP_PER_LEVEL(state.level)) {
     state.xp -= XP_PER_LEVEL(state.level);
     state.level += 1;
     state.coins += LEVEL_UP_COINS;
     state.rubies += LEVEL_UP_RUBIES;
+    leveled = true;
     events.push(makeEvent(gx, gz, `РІВЕНЬ ${state.level}! +${LEVEL_UP_COINS} монет`, 'gold', true));
   }
+  if (leveled) {
+    // A new level refills energy (never takes away bonus energy above the cap)
+    syncEnergy(state, Date.now());
+    state.energy = Math.max(state.energy, MAX_ENERGY(state.level));
+    state.energyUpdatedAt = Date.now();
+    syncQuests(state);
+  }
+}
+
+/** Increments a quest counter such as "harvest:wheat" */
+function bump(state: ColonyState, key: string, amount = 1): void {
+  if (amount <= 0) return;
+  state.counters[key] = (state.counters[key] ?? 0) + amount;
+}
+
+/* ============================================================================
+ * ENERGY — the daily limiter. Hands-on actions cost energy; it refills over time,
+ * on level-up, from daily gifts, by eating food or for rubies.
+ * ========================================================================== */
+
+/** Current energy including regeneration since the last update (pure) */
+export function getEnergy(state: ColonyState, now = Date.now()): number {
+  const max = MAX_ENERGY(state.level);
+  if (state.energy >= max) return state.energy;
+  const gained = Math.floor(Math.max(0, now - state.energyUpdatedAt) / ENERGY_REGEN_MS);
+  return Math.min(max, state.energy + gained);
+}
+
+/** Milliseconds until the next +1 energy (0 when full) */
+export function getEnergyNextInMs(state: ColonyState, now = Date.now()): number {
+  if (getEnergy(state, now) >= MAX_ENERGY(state.level)) return 0;
+  const elapsed = Math.max(0, now - state.energyUpdatedAt) % ENERGY_REGEN_MS;
+  return ENERGY_REGEN_MS - elapsed;
+}
+
+/** Folds regenerated energy into `state.energy` (mutates) */
+function syncEnergy(state: ColonyState, now: number): void {
+  const max = MAX_ENERGY(state.level);
+  if (state.energy >= max) {
+    state.energyUpdatedAt = now;
+    return;
+  }
+  const gained = Math.floor(Math.max(0, now - state.energyUpdatedAt) / ENERGY_REGEN_MS);
+  if (gained <= 0) return;
+  state.energy = Math.min(max, state.energy + gained);
+  state.energyUpdatedAt = state.energy >= max ? now : state.energyUpdatedAt + gained * ENERGY_REGEN_MS;
+}
+
+export const NO_ENERGY_TOAST =
+  'Не вистачає енергії! З’їжте страву (натисніть на блискавку) або зачекайте трохи.';
+
+/** Tries to spend energy (mutates). Returns false if there is not enough. */
+function spendEnergy(state: ColonyState, amount: number, now: number): boolean {
+  syncEnergy(state, now);
+  if (state.energy < amount) return false;
+  const wasFull = state.energy >= MAX_ENERGY(state.level);
+  state.energy -= amount;
+  if (wasFull) state.energyUpdatedAt = now;
+  return true;
+}
+
+function noEnergy(prevState: ColonyState): EngineResult {
+  return { state: prevState, changed: false, events: [], toast: NO_ENERGY_TOAST };
+}
+
+/** Eat a cooked dish from the warehouse to restore energy */
+export function eatFood(prevState: ColonyState, food: ResourceKey, now = Date.now()): EngineResult {
+  const meta = RESOURCE_META[food];
+  if (!meta?.energy) return { state: prevState, changed: false, events: [] };
+  if ((prevState.resources[food] ?? 0) < 1) {
+    return { state: prevState, changed: false, events: [], toast: `На складі немає: ${meta.name}.` };
+  }
+  const state = cloneState(prevState);
+  syncEnergy(state, now);
+  state.resources[food] -= 1;
+  state.energy += meta.energy;
+  bump(state, 'eat');
+  return {
+    state,
+    changed: true,
+    events: [makeEvent(0, 2, `+${meta.energy} енергії`, 'xp', true)],
+    toast: `Смачно! ${meta.name}: +${meta.energy} енергії.`,
+  };
+}
+
+/** Instantly refill energy to the level cap for rubies */
+export function refillEnergyWithRubies(prevState: ColonyState, now = Date.now()): EngineResult {
+  const max = MAX_ENERGY(prevState.level);
+  if (getEnergy(prevState, now) >= max) {
+    return { state: prevState, changed: false, events: [], toast: 'Енергія вже повна!' };
+  }
+  if (prevState.rubies < ENERGY_REFILL_RUBY_COST) {
+    return {
+      state: prevState,
+      changed: false,
+      events: [],
+      toast: `Потрібно ${ENERGY_REFILL_RUBY_COST} рубінів.`,
+    };
+  }
+  const state = cloneState(prevState);
+  state.rubies -= ENERGY_REFILL_RUBY_COST;
+  state.energy = max;
+  state.energyUpdatedAt = now;
+  return {
+    state,
+    changed: true,
+    events: [makeEvent(0, 2, 'Енергія повна!', 'xp', true)],
+    toast: 'Енергію поповнено!',
+  };
+}
+
+/* ============================================================================
+ * QUESTS & DAILY GIFT
+ * ========================================================================== */
+
+export function claimQuest(prevState: ColonyState, questId: string, now = Date.now()): EngineResult {
+  const quest = QUEST_BY_ID[questId];
+  if (!quest || prevState.quests.claimed.includes(questId) || !prevState.quests.baselines[questId]) {
+    return { state: prevState, changed: false, events: [] };
+  }
+  if (!isQuestComplete(prevState, quest)) {
+    return { state: prevState, changed: false, events: [], toast: 'Завдання ще не виконано.' };
+  }
+  const state = cloneState(prevState);
+  state.quests.claimed.push(questId);
+  delete state.quests.baselines[questId];
+  const events: GameFeedbackEvent[] = [];
+  const r = quest.reward;
+  if (r.coins) state.coins += r.coins;
+  if (r.rubies) state.rubies += r.rubies;
+  if (r.energy) {
+    syncEnergy(state, now);
+    state.energy += r.energy;
+  }
+  events.push(makeEvent(0, 2, `Завдання виконано: ${quest.title}`, 'gold', true));
+  if (r.xp) addXp(state, r.xp, events, 0, 2);
+  syncQuests(state);
+  return { state, changed: true, events, toast: `Нагороду отримано: «${quest.title}»!` };
+}
+
+/** Gifts for 5 consecutive days of visiting (cycles after day 5) */
+export const DAILY_REWARDS: Array<{ coins: number; energy: number; rubies: number }> = [
+  { coins: 50, energy: 5, rubies: 0 },
+  { coins: 80, energy: 8, rubies: 0 },
+  { coins: 100, energy: 10, rubies: 1 },
+  { coins: 150, energy: 12, rubies: 1 },
+  { coins: 200, energy: 15, rubies: 3 },
+];
+
+export function localDayKey(now = Date.now()): string {
+  const d = new Date(now);
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${mm}-${dd}`;
+}
+
+/** Which day (1..5) of the streak today's gift would be, or null if already claimed today */
+export function getDailyBonusDay(state: ColonyState, now = Date.now()): number | null {
+  const today = localDayKey(now);
+  if (state.daily.lastDay === today) return null;
+  const yesterday = localDayKey(now - 24 * 60 * 60 * 1000);
+  const continues = state.daily.lastDay === yesterday;
+  return continues ? (state.daily.streak % DAILY_REWARDS.length) + 1 : 1;
+}
+
+export function claimDailyBonus(prevState: ColonyState, now = Date.now()): EngineResult {
+  const day = getDailyBonusDay(prevState, now);
+  if (day === null) return { state: prevState, changed: false, events: [] };
+  const reward = DAILY_REWARDS[day - 1];
+  const state = cloneState(prevState);
+  state.daily = { lastDay: localDayKey(now), streak: day };
+  state.coins += reward.coins;
+  state.rubies += reward.rubies;
+  syncEnergy(state, now);
+  state.energy += reward.energy;
+  return {
+    state,
+    changed: true,
+    events: [makeEvent(0, 2, `Щоденний подарунок: день ${day}`, 'gold', true)],
+    toast: `Щоденний подарунок отримано (день ${day})!`,
+  };
 }
 
 export function getActiveIsland(state: ColonyState): IslandMapState {
@@ -801,6 +1006,7 @@ export function queueResourceForWorker(
     };
   }
 
+  if (!spendEnergy(state, 1, now)) return noEnergy(prevState);
   const q = getStationQueue(chosen);
   q.push(entityId);
   chosen.workQueue = q;
@@ -898,6 +1104,7 @@ function completeStationHarvestCycle(
     }
     if (target.hp <= 0) {
       state.stats.treesChopped += 1;
+      bump(state, 'chop');
       addXp(state, target.size === 'large' ? 14 : target.size === 'small' ? 5 : 9, events, target.gx, target.gz);
     }
   } else {
@@ -907,6 +1114,7 @@ function completeStationHarvestCycle(
     );
     if (target.hp <= 0) {
       state.stats.rocksMined += 1;
+      bump(state, 'mine');
       if (isGold) {
         state.coins += 35;
         events.push(makeEvent(target.gx, target.gz, '+35 монет', 'gold', true));
@@ -990,6 +1198,8 @@ export function collectStationStorage(
   state.resources.tropicalLeaves += leavesGain;
   state.resources.stone += stoneGain;
   state.stats.stationsCollected += 1;
+  bump(state, 'collect:wood', woodGain + tropWoodGain);
+  bump(state, 'collect:stone', stoneGain);
 
   station.storedItems = [];
   // Worker wakes up from beach lounger and resumes queue immediately if targets exist!
@@ -1126,6 +1336,7 @@ export function hammerConstruction(prevState: ColonyState, entityId: string): En
   if (!ent || !isUnderConstruction(ent)) {
     return { state: prevState, changed: false, events: [] };
   }
+  if (!spendEnergy(state, 1, Date.now())) return noEnergy(prevState);
 
   ent.buildStage = (ent.buildStage ?? 0) + 1;
   const maxStages = ent.buildMaxStages ?? 3;
@@ -1134,6 +1345,7 @@ export function hammerConstruction(prevState: ColonyState, entityId: string): En
   if (ent.buildStage >= maxStages) {
     const def = BUILDING_BY_KIND[ent.kind];
     state.stats.buildingsBuilt += 1;
+    bump(state, `build:${ent.kind}`);
     events.push(
       makeEvent(ent.gx, ent.gz, `${def?.name ?? 'Станція'} готова!`, 'gold', true),
     );
@@ -1156,10 +1368,19 @@ export function plantCrop(
   const plot = island.entities.find((e) => e.id === entityId && e.kind === 'plot');
   if (!plot) return { state: prevState, changed: false, events: [] };
   if (plot.cropId) {
-    return { state: prevState, changed: false, events: [], toast: 'На цій грядці вже росте пшениця.' };
+    return { state: prevState, changed: false, events: [], toast: 'На цій грядці вже щось росте.' };
   }
 
   const def = CROPS[cropId];
+  if (!def) return { state: prevState, changed: false, events: [] };
+  if (state.level < def.unlockLevel) {
+    return {
+      state: prevState,
+      changed: false,
+      events: [],
+      toast: `${def.name} відкривається на ${def.unlockLevel} рівні.`,
+    };
+  }
   if (state.coins < def.seedCostCoins) {
     return {
       state: prevState,
@@ -1173,6 +1394,8 @@ export function plantCrop(
   plot.cropId = cropId;
   plot.plantedAt = now;
   state.stats.cropsPlanted += 1;
+  bump(state, 'plant');
+  bump(state, `plant:${cropId}`);
 
   const events: GameFeedbackEvent[] = [
     makeEvent(plot.gx, plot.gz, `Посіяно: ${def.name}`, 'gold'),
@@ -1203,9 +1426,12 @@ export function harvestPlot(
     };
   }
 
+  if (!spendEnergy(state, 1, now)) return noEnergy(prevState);
   const def = CROPS[plot.cropId];
-  state.resources[plot.cropId] += def.harvestYield;
+  state.resources[plot.cropId] = (state.resources[plot.cropId] ?? 0) + def.harvestYield;
   state.stats.cropsHarvested += 1;
+  bump(state, 'harvest');
+  bump(state, `harvest:${plot.cropId}`);
   plot.cropId = undefined;
   plot.plantedAt = undefined;
 
@@ -1229,7 +1455,7 @@ export function speedUpCrop(prevState: ColonyState, entityId: string): EngineRes
   return {
     state,
     changed: true,
-    events: [makeEvent(plot.gx, plot.gz, 'Пшениця дозріла!', 'ruby', true)],
+    events: [makeEvent(plot.gx, plot.gz, `${CROPS[plot.cropId].name}: дозріло!`, 'ruby', true)],
   };
 }
 
@@ -1252,6 +1478,14 @@ export function placeBuilding(
       changed: false,
       events: [],
       toast: 'Тут зайнято або межа острова.',
+    };
+  }
+  if (state.level < (def.unlockLevel ?? 1)) {
+    return {
+      state: prevState,
+      changed: false,
+      events: [],
+      toast: `${def.name} відкривається на ${def.unlockLevel} рівні.`,
     };
   }
 
@@ -1280,9 +1514,13 @@ export function placeBuilding(
     };
   }
 
+  // Digging a plot is hands-on work and costs energy
+  if (kind === 'plot' && !spendEnergy(state, 1, Date.now())) return noEnergy(prevState);
+
   state.coins -= def.costCoins;
   state.resources.wood -= def.costWood;
   state.resources.stone -= def.costStone;
+  if (kind === 'plot') bump(state, 'dig');
 
   const newEntity: MapEntity = {
     id: `${kind}_${Date.now()}_${Math.floor(Math.random() * 999)}`,
@@ -1304,6 +1542,7 @@ export function placeBuilding(
   const events: GameFeedbackEvent[] = [];
   if (def.buildStages === 0) {
     state.stats.buildingsBuilt += 1;
+    bump(state, `build:${kind}`);
     events.push(makeEvent(gx, gz, `Побудовано: ${def.name}`, 'gold', true));
     addXp(state, def.xpReward, events, gx, gz);
   } else {
@@ -1426,6 +1665,10 @@ export function sellBuilding(prevState: ColonyState, entityId: string): EngineRe
     };
   }
 
+  if (ent.kind === 'kitchen' && ent.cookRecipeId) {
+    return { state: prevState, changed: false, events: [], toast: 'Спочатку заберіть страву з печі.' };
+  }
+
   // Don't lose resources sitting on a yard when selling it
   for (const item of getStationStoredItems(ent)) {
     state.resources[item.res] += 1;
@@ -1467,6 +1710,10 @@ export function storeBuilding(prevState: ColonyState, entityId: string): EngineR
     };
   }
 
+  if (ent.kind === 'kitchen' && ent.cookRecipeId) {
+    return { state: prevState, changed: false, events: [], toast: 'Спочатку заберіть страву з печі.' };
+  }
+
   // Transfer any stacked items on the yard safely to inventory before packing
   for (const item of getStationStoredItems(ent)) {
     state.resources[item.res] += 1;
@@ -1497,6 +1744,7 @@ export function sellResource(
   const payout = meta.sellValue * qty;
   state.resources[key] -= qty;
   state.coins += payout;
+  bump(state, 'sellCoins', payout);
 
   return {
     state,
@@ -1539,6 +1787,107 @@ export function unlockOrTravelIsland(prevState: ColonyState, targetIsland: Islan
   };
 }
 
+/* ============================================================================
+ * FIELD KITCHEN — turns crops into dishes
+ * ========================================================================== */
+
+export function getCookRemainingMs(kitchen: MapEntity, now = Date.now()): number {
+  if (!kitchen.cookRecipeId || !kitchen.cookStartedAt) return 0;
+  const total = RECIPES[kitchen.cookRecipeId].cookSec * 1000;
+  return Math.max(0, kitchen.cookStartedAt + total - now);
+}
+
+export function isCookReady(kitchen: MapEntity, now = Date.now()): boolean {
+  return Boolean(kitchen.cookRecipeId) && getCookRemainingMs(kitchen, now) <= 0;
+}
+
+export function startCooking(
+  prevState: ColonyState,
+  kitchenId: string,
+  recipeId: FoodId,
+  now = Date.now(),
+): EngineResult {
+  const recipe = RECIPES[recipeId];
+  const island = getActiveIsland(prevState);
+  const k = island.entities.find((e) => e.id === kitchenId && e.kind === 'kitchen');
+  if (!recipe || !k || isUnderConstruction(k)) return { state: prevState, changed: false, events: [] };
+  if (k.cookRecipeId) {
+    return { state: prevState, changed: false, events: [], toast: 'Піч уже зайнята — дочекайтеся страви.' };
+  }
+  if (prevState.level < recipe.unlockLevel) {
+    return {
+      state: prevState,
+      changed: false,
+      events: [],
+      toast: `${recipe.name} відкривається на ${recipe.unlockLevel} рівні.`,
+    };
+  }
+  const missing = (Object.entries(recipe.inputs) as Array<[ResourceKey, number]>).filter(
+    ([key, qty]) => (prevState.resources[key] ?? 0) < qty,
+  );
+  if (missing.length > 0) {
+    const list = missing.map(([key, qty]) => `${RESOURCE_META[key].name} ×${qty}`).join(', ');
+    return { state: prevState, changed: false, events: [], toast: `Не вистачає: ${list}.` };
+  }
+  const state = cloneState(prevState);
+  for (const [key, qty] of Object.entries(recipe.inputs) as Array<[ResourceKey, number]>) {
+    state.resources[key] -= qty;
+  }
+  const kitchen = getActiveIsland(state).entities.find((e) => e.id === kitchenId)!;
+  kitchen.cookRecipeId = recipeId;
+  kitchen.cookStartedAt = now;
+  return {
+    state,
+    changed: true,
+    events: [makeEvent(kitchen.gx, kitchen.gz, `Готується: ${recipe.name}`, 'info')],
+  };
+}
+
+export function collectCooking(prevState: ColonyState, kitchenId: string, now = Date.now()): EngineResult {
+  const island = getActiveIsland(prevState);
+  const k = island.entities.find((e) => e.id === kitchenId && e.kind === 'kitchen');
+  if (!k || !k.cookRecipeId) return { state: prevState, changed: false, events: [] };
+  if (!isCookReady(k, now)) {
+    return {
+      state: prevState,
+      changed: false,
+      events: [],
+      toast: `Ще готується: ${formatDurationMmSs(getCookRemainingMs(k, now))}.`,
+    };
+  }
+  const state = cloneState(prevState);
+  const kitchen = getActiveIsland(state).entities.find((e) => e.id === kitchenId)!;
+  const recipe = RECIPES[kitchen.cookRecipeId!];
+  state.resources[recipe.id] = (state.resources[recipe.id] ?? 0) + 1;
+  kitchen.cookRecipeId = undefined;
+  kitchen.cookStartedAt = undefined;
+  bump(state, 'cook');
+  bump(state, `cook:${recipe.id}`);
+  const events: GameFeedbackEvent[] = [
+    makeEvent(kitchen.gx, kitchen.gz, `+1 ${recipe.name}`, 'gold', true),
+  ];
+  addXp(state, recipe.xp, events, kitchen.gx, kitchen.gz);
+  return { state, changed: true, events };
+}
+
+export function speedUpCooking(prevState: ColonyState, kitchenId: string, now = Date.now()): EngineResult {
+  const island = getActiveIsland(prevState);
+  const k = island.entities.find((e) => e.id === kitchenId && e.kind === 'kitchen');
+  if (!k || !k.cookRecipeId || isCookReady(k, now)) return { state: prevState, changed: false, events: [] };
+  if (prevState.rubies < 1) {
+    return { state: prevState, changed: false, events: [], toast: 'Потрібен 1 рубін.' };
+  }
+  const state = cloneState(prevState);
+  state.rubies -= 1;
+  const kitchen = getActiveIsland(state).entities.find((e) => e.id === kitchenId)!;
+  kitchen.cookStartedAt = now - RECIPES[kitchen.cookRecipeId!].cookSec * 1000 - 1000;
+  return {
+    state,
+    changed: true,
+    events: [makeEvent(kitchen.gx, kitchen.gz, 'Страва готова!', 'ruby', true)],
+  };
+}
+
 /** Rename the player */
 export function setPlayerName(prevState: ColonyState, nextName: string): ColonyState {
   const clean = nextName.trim().slice(0, 18) || prevState.playerName;
@@ -1576,11 +1925,13 @@ export function adminGrantResources(
   for (const key of RESOURCE_ORDER) {
     state.resources[key] = (state.resources[key] ?? 0) + eachMaterial;
   }
+  state.energy = Math.max(getEnergy(state), MAX_ENERGY(state.level));
+  state.energyUpdatedAt = Date.now();
   return {
     state,
     changed: true,
     events: [makeEvent(0, 4, `+${coins} монет, +${rubies} руб.`, 'ruby', true)],
-    toast: `Адмін: видано +${coins} монет, +${rubies} рубінів і +${eachMaterial} усіх 5 ресурсів!`,
+    toast: `Адмін: видано +${coins} монет, +${rubies} рубінів, повну енергію і +${eachMaterial} кожного ресурсу!`,
   };
 }
 
@@ -1597,13 +1948,13 @@ export function adminInstantGrowAllCrops(prevState: ColonyState, now = Date.now(
     }
   }
   if (count === 0) {
-    return { state: prevState, changed: false, events: [], toast: 'Немає засіяної пшениці.' };
+    return { state: prevState, changed: false, events: [], toast: 'Немає засіяних грядок.' };
   }
   return {
     state,
     changed: true,
     events: [makeEvent(0, 6, `Дозріло грядок: ${count}`, 'gold', true)],
-    toast: `Адмін: миттєво дозріло ${count} грядок пшениці!`,
+    toast: `Адмін: миттєво дозріло ${count} грядок!`,
   };
 }
 

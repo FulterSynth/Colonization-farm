@@ -1,7 +1,23 @@
+import { RECIPES, CROPS, MAX_ENERGY, RESOURCE_ORDER } from './catalog';
 import { createInitialState } from './engine';
-import type { ColonyState, EntityKind, ResourceKey, StationStoredItem } from './types';
+import { syncQuests } from './quests';
+import type { ColonyState, CropId, EntityKind, FoodId, StationStoredItem } from './types';
 
-export const STORAGE_KEY = 'ostriv_kolonistiv_vizor_v9';
+/** Pre-accounts save (one per browser). Adopted by the first account registered in this browser. */
+export const LEGACY_STORAGE_KEY = 'ostriv_kolonistiv_vizor_v9';
+const SAVE_PREFIX = 'ostriv_kolonistiv_save_';
+const SAVE_VERSION = 10;
+
+/** Every account keeps its own island; the active slot is chosen after login. */
+let activeSaveKey: string | null = null;
+
+export function saveKeyForAccount(accountId: string): string {
+  return `${SAVE_PREFIX}${accountId}`;
+}
+
+export function setActiveSaveSlot(accountId: string | null): void {
+  activeSaveKey = accountId ? saveKeyForAccount(accountId) : null;
+}
 
 const VALID_ENTITY_KINDS = new Set<EntityKind>([
   'tree_palm',
@@ -12,15 +28,8 @@ const VALID_ENTITY_KINDS = new Set<EntityKind>([
   'plot',
   'lumberjack_hut',
   'stonecutter_camp',
+  'kitchen',
 ]);
-
-const VALID_RESOURCES: ResourceKey[] = [
-  'wood',
-  'tropicalWood',
-  'tropicalLeaves',
-  'stone',
-  'wheat',
-];
 
 function sanitizeStoredItems(raw: unknown): StationStoredItem[] {
   if (!Array.isArray(raw)) return [];
@@ -39,20 +48,34 @@ function sanitizeStoredItems(raw: unknown): StationStoredItem[] {
   return out;
 }
 
-export function loadColonyState(): ColonyState | null {
+function num(v: unknown, fallback: number): number {
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+}
+
+/** Parses and repairs a saved game. Accepts saves from versions 8–10. */
+export function parseColonyState(raw: string | null): ColonyState | null {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<ColonyState>;
-    if (!parsed || parsed.version !== 9 || !parsed.islands || !parsed.resources) {
+    if (
+      !parsed ||
+      typeof parsed.version !== 'number' ||
+      parsed.version < 8 ||
+      parsed.version > SAVE_VERSION ||
+      !parsed.islands ||
+      !parsed.resources
+    ) {
       return null;
     }
     const fallback = createInitialState(parsed.playerName || 'Колоніст');
     const cleanResources = { ...fallback.resources };
-    for (const key of VALID_RESOURCES) {
+    for (const key of RESOURCE_ORDER) {
       const val = (parsed.resources as Record<string, unknown>)[key];
       if (typeof val === 'number' && Number.isFinite(val) && val >= 0) {
         cleanResources[key] = Math.floor(val);
+      } else if (parsed.version < SAVE_VERSION) {
+        // Older saves had no such resource: start at zero instead of the starter bonus
+        cleanResources[key] = 0;
       }
     }
 
@@ -60,14 +83,24 @@ export function loadColonyState(): ColonyState | null {
       if (!Array.isArray(list)) return null;
       return list
         .filter((e) => e && VALID_ENTITY_KINDS.has(e.kind))
-        .map((e) => ({
-          ...e,
-          cropId: e.cropId === 'wheat' ? ('wheat' as const) : undefined,
-          storedItems:
-            e.kind === 'lumberjack_hut' || e.kind === 'stonecutter_camp'
-              ? sanitizeStoredItems(e.storedItems)
-              : undefined,
-        }));
+        .map((e) => {
+          const cropId = e.cropId && e.cropId in CROPS ? (e.cropId as CropId) : undefined;
+          const cookRecipeId =
+            e.kind === 'kitchen' && e.cookRecipeId && e.cookRecipeId in RECIPES
+              ? (e.cookRecipeId as FoodId)
+              : undefined;
+          return {
+            ...e,
+            cropId,
+            plantedAt: cropId ? e.plantedAt : undefined,
+            cookRecipeId,
+            cookStartedAt: cookRecipeId ? num(e.cookStartedAt, Date.now()) : undefined,
+            storedItems:
+              e.kind === 'lumberjack_hut' || e.kind === 'stonecutter_camp'
+                ? sanitizeStoredItems(e.storedItems)
+                : undefined,
+          };
+        });
     };
 
     const homeEnts = sanitizeEntities(parsed.islands.home?.entities) ?? fallback.islands.home.entities;
@@ -85,10 +118,36 @@ export function loadColonyState(): ColonyState | null {
       }
     }
 
-    return {
+    const level = Math.max(1, Math.floor(num(parsed.level, 1)));
+    const counters: Record<string, number> = {};
+    if (parsed.counters && typeof parsed.counters === 'object') {
+      for (const [k, v] of Object.entries(parsed.counters)) {
+        if (typeof v === 'number' && Number.isFinite(v)) counters[k] = v;
+      }
+    }
+    const quests = {
+      claimed: Array.isArray(parsed.quests?.claimed)
+        ? parsed.quests!.claimed.filter((q): q is string => typeof q === 'string')
+        : [],
+      baselines:
+        parsed.quests?.baselines && typeof parsed.quests.baselines === 'object'
+          ? parsed.quests.baselines
+          : {},
+    };
+
+    const state: ColonyState = {
       ...fallback,
       ...parsed,
-      version: 8,
+      version: SAVE_VERSION,
+      level,
+      energy: Math.max(0, num(parsed.energy, MAX_ENERGY(level))),
+      energyUpdatedAt: num(parsed.energyUpdatedAt, Date.now()),
+      counters,
+      quests,
+      daily: {
+        lastDay: typeof parsed.daily?.lastDay === 'string' ? parsed.daily.lastDay : null,
+        streak: Math.max(0, Math.floor(num(parsed.daily?.streak, 0))),
+      },
       resources: cleanResources,
       storedBuildings: cleanStored,
       stats: { ...fallback.stats, ...(parsed.stats ?? {}) },
@@ -106,16 +165,45 @@ export function loadColonyState(): ColonyState | null {
         },
       },
     };
+    syncQuests(state);
+    return state;
   } catch {
     return null;
   }
 }
 
+function readKey(key: string | null): string | null {
+  if (!key) return null;
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function loadColonyState(): ColonyState | null {
+  return parseColonyState(readKey(activeSaveKey));
+}
+
+/** The old shared save from before accounts existed, if any */
+export function loadLegacyColonyState(): ColonyState | null {
+  return parseColonyState(readKey(LEGACY_STORAGE_KEY));
+}
+
+export function clearLegacyColonyState(): void {
+  try {
+    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
 export function saveColonyState(state: ColonyState): void {
+  if (!activeSaveKey) return;
   try {
     window.localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({ ...state, version: 8, lastSavedAt: Date.now() }),
+      activeSaveKey,
+      JSON.stringify({ ...state, version: SAVE_VERSION, lastSavedAt: Date.now() }),
     );
   } catch {
     // Ignore quota errors in restricted browsing modes
@@ -123,8 +211,9 @@ export function saveColonyState(state: ColonyState): void {
 }
 
 export function clearColonyState(): void {
+  if (!activeSaveKey) return;
   try {
-    window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(activeSaveKey);
   } catch {
     // Ignore
   }

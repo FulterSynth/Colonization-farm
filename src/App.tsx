@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameHud } from './components/GameHud';
 import { Modals } from './components/Modals';
-import { TitleOverlay } from './components/TitleOverlay';
+import { AuthScreen } from './components/AuthScreen';
+import { DailyBonusModal } from './components/DailyBonusModal';
 import { LevelUpModal } from './components/LevelUpModal';
+import { QuestBubbles, QuestWindow } from './components/QuestPanel';
 import { RewardFxLayer, spawnRewardsForDelta } from './components/RewardFx';
 import { colonyAudio } from './game/audio';
 import {
@@ -14,10 +16,21 @@ import {
   adminInstantGrowAllCrops,
   adminLevelUp,
   adminUnlockAllIslands,
+  claimDailyBonus,
+  claimQuest,
   clearStationQueue,
+  collectCooking,
   collectStationStorage,
   createInitialState,
+  eatFood,
   getActiveIsland,
+  getDailyBonusDay,
+  getEnergy,
+  isCookReady,
+  NO_ENERGY_TOAST,
+  refillEnergyWithRubies,
+  speedUpCooking,
+  startCooking,
   hammerConstruction,
   harvestPlot,
   isAdminPlayerName,
@@ -35,14 +48,22 @@ import {
   queueResourceForWorker,
   sellBuilding,
   sellResource,
-  setPlayerName,
   speedUpCrop,
   speedUpWorker,
   storeBuilding,
   tickWorkers,
 } from './game/engine';
 import { getEntityFootprintCenter } from './game/pathfinding';
-import { clearColonyState, loadColonyState, saveColonyState } from './game/storage';
+import {
+  clearLegacyColonyState,
+  loadColonyState,
+  loadLegacyColonyState,
+  saveColonyState,
+  setActiveSaveSlot,
+} from './game/storage';
+import { getSessionAccount, logout, type StoredAccount } from './game/auth';
+import { getActiveQuests, isQuestComplete } from './game/quests';
+import { RESOURCE_META } from './game/catalog';
 import {
   IslandViewport,
   type FloatingPopup,
@@ -55,6 +76,7 @@ import type {
   ColonyState,
   CropId,
   EntityKind,
+  FoodId,
   GameFeedbackEvent,
   HeroQueuedTask,
   ResourceKey,
@@ -62,9 +84,15 @@ import type {
 } from './game/types';
 
 export function App() {
-  const [savedExists, setSavedExists] = useState(false);
+  // The account that stayed logged in on this browser (accounts are browser-local, see game/auth.ts)
+  const [account, setAccount] = useState<StoredAccount | null>(() => {
+    const acc = getSessionAccount();
+    setActiveSaveSlot(acc?.id ?? null);
+    return acc;
+  });
   const [gameState, setGameState] = useState<ColonyState>(() => {
-    const loaded = loadColonyState();
+    const acc = getSessionAccount();
+    const loaded = acc ? loadColonyState() : null;
     return loaded ?? createInitialState('Колоніст');
   });
   const [phase, setPhase] = useState<'title' | 'playing' | 'paused'>('title');
@@ -78,8 +106,10 @@ export function App() {
   const [selectedWorkerStationId, setSelectedWorkerStationId] = useState<string | null>(null);
   const [seedPickerPlotId, setSeedPickerPlotId] = useState<string | null>(null);
   const [growingPlotId, setGrowingPlotId] = useState<string | null>(null);
-  const [nameEditOpen, setNameEditOpen] = useState(false);
-  const [nameDraft, setNameDraft] = useState('');
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [focusedKitchenId, setFocusedKitchenId] = useState<string | null>(null);
+  const [openQuestId, setOpenQuestId] = useState<string | null>(null);
+  const [dailyDay, setDailyDay] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [popups, setPopups] = useState<FloatingPopup[]>([]);
   const [queueBadges, setQueueBadges] = useState<QueueBadgeProjection[]>([]);
@@ -102,10 +132,6 @@ export function App() {
   const stateRef = useRef(gameState);
   stateRef.current = gameState;
   const toastTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    setSavedExists(loadColonyState() !== null);
-  }, []);
 
   const showToast = useCallback((msg?: string) => {
     if (!msg) return;
@@ -145,12 +171,22 @@ export function App() {
         playEventSound(res, prev);
       } else if (res.toast) {
         colonyAudio.play('error');
+        if (res.toast === NO_ENERGY_TOAST) setActiveModal('energy');
       }
       if (res.events.length > 0) {
         viewportRef.current?.triggerFeedbackBurst(res.events);
       }
       if (res.toast) {
         showToast(res.toast);
+      }
+      if (res.changed) {
+        const justDone = getActiveQuests(res.state).find(
+          (q) => isQuestComplete(res.state, q) && prev.quests.baselines[q.id] && !isQuestComplete(prev, q),
+        );
+        if (justDone) {
+          window.setTimeout(() => colonyAudio.play('chest'), 350);
+          showToast(`Завдання «${justDone.title}» виконано! Забери нагороду ліворуч.`);
+        }
       }
     },
     [showToast],
@@ -176,8 +212,10 @@ export function App() {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (e.code === 'Escape') {
-        if (nameEditOpen) setNameEditOpen(false);
+        if (profileOpen) setProfileOpen(false);
+        else if (openQuestId) setOpenQuestId(null);
         else if (activeModal) setActiveModal(null);
+        else if (focusedKitchenId) setFocusedKitchenId(null);
         else if (seedPickerPlotId) setSeedPickerPlotId(null);
         else if (growingPlotId) setGrowingPlotId(null);
         else if (buildModeKind) {
@@ -194,7 +232,9 @@ export function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [
-    nameEditOpen,
+    profileOpen,
+    openQuestId,
+    focusedKitchenId,
     activeModal,
     seedPickerPlotId,
     growingPlotId,
@@ -221,27 +261,77 @@ export function App() {
     setMuted(colonyAudio.toggleMute());
   }, []);
 
-  const handleChangePlayerName = useCallback((nextName: string) => {
-    setGameState((prev) => {
-      const updated = setPlayerName(prev, nextName);
-      saveColonyState(updated);
-      return updated;
-    });
+  const resetUi = useCallback(() => {
+    setActiveModal(null);
+    setActiveTool('none');
+    setBuildModeKind(null);
+    setBuildModeSource(null);
+    setMovingEntityId(null);
+    setFocusedStationId(null);
+    setSelectedWorkerStationId(null);
+    setSeedPickerPlotId(null);
+    setGrowingPlotId(null);
+    setFocusedKitchenId(null);
+    setOpenQuestId(null);
+    setProfileOpen(false);
+    setLevelUp(null);
   }, []);
 
-  const handleStartFromTitle = useCallback(() => {
-    const cur = stateRef.current;
-    saveColonyState(cur);
-    setSavedExists(true);
-    setPhase('playing');
-    setActiveModal(null);
-    const tickRes = tickWorkers(cur, Date.now());
-    if (tickRes.changed) applyEngineResult(tickRes);
-  }, [applyEngineResult]);
+  /** Loads the account's own island (or starts a new one) and enters the game */
+  const enterGame = useCallback(
+    (acc: StoredAccount) => {
+      setActiveSaveSlot(acc.id);
+      let st = loadColonyState();
+      if (!st) {
+        // The pre-accounts save of this browser goes to the first account that logs in
+        const legacy = loadLegacyColonyState();
+        if (legacy) {
+          st = legacy;
+          clearLegacyColonyState();
+        } else {
+          st = createInitialState(acc.nick);
+        }
+      }
+      st = { ...st, playerName: acc.nick };
+      saveColonyState(st);
+      stateRef.current = st;
+      setGameState(st);
+      setAccount(acc);
+      resetUi();
+      setPhase('playing');
+      const tickRes = tickWorkers(st, Date.now());
+      if (tickRes.changed) applyEngineResult(tickRes);
+      setDailyDay(getDailyBonusDay(stateRef.current));
+    },
+    [applyEngineResult, resetUi],
+  );
+
+  const handleLogout = useCallback(() => {
+    if (account) saveColonyState(stateRef.current);
+    logout();
+    setActiveSaveSlot(null);
+    setAccount(null);
+    resetUi();
+    setDailyDay(null);
+    const fresh = createInitialState('Колоніст');
+    stateRef.current = fresh;
+    setGameState(fresh);
+    setPhase('title');
+  }, [account, resetUi]);
+
+  /** Out of energy: say so and show the energy window instead of sending the hero */
+  const ensureEnergy = useCallback((): boolean => {
+    if (getEnergy(stateRef.current) >= 1) return true;
+    colonyAudio.play('error');
+    showToast(NO_ENERGY_TOAST);
+    setActiveModal('energy');
+    return false;
+  }, [showToast]);
 
   const handleSelectTool = useCallback(
     (tool: ActiveToolMode) => {
       setFocusedStationId(null);
+      setFocusedKitchenId(null);
       setSelectedWorkerStationId(null);
       setSeedPickerPlotId(null);
       setGrowingPlotId(null);
@@ -265,6 +355,7 @@ export function App() {
 
   const handleStartBuild = useCallback((kind: EntityKind) => {
     setActiveModal(null);
+    setFocusedKitchenId(null);
     setActiveTool('none');
     setFocusedStationId(null);
     setSelectedWorkerStationId(null);
@@ -323,6 +414,7 @@ export function App() {
           : buildModeSource === 'stored'
             ? 'place_stored'
             : 'build';
+      if (actionKind === 'dig' && !ensureEnergy()) return;
       const center = getEntityFootprintCenter(gx, gz, buildModeKind, buildRotation);
 
       viewportRef.current?.enqueueHeroTask({
@@ -342,7 +434,7 @@ export function App() {
         setBuildModeSource(null);
       }
     },
-    [buildModeKind, buildModeSource, movingEntityId, buildRotation, applyEngineResult],
+    [buildModeKind, buildModeSource, movingEntityId, buildRotation, applyEngineResult, ensureEnergy],
   );
 
   const handleHeroTaskArrive = useCallback(
@@ -406,8 +498,8 @@ export function App() {
         return;
       }
 
-      // If a worker timer card or growing crop card is open, ignore accidental taps on other entities
-      if (selectedWorkerStationId || growingPlotId) {
+      // If a worker timer card, growing crop card or kitchen is open, ignore accidental taps on other entities
+      if (selectedWorkerStationId || growingPlotId || focusedKitchenId) {
         return;
       }
 
@@ -442,6 +534,7 @@ export function App() {
 
       // Under construction scaffolding -> Hero walks over and hammers!
       if (isUnderConstruction(ent)) {
+        if (!ensureEnergy()) return;
         const center = getEntityFootprintCenter(ent.gx, ent.gz, ent.kind, ent.rotation ?? 0, ent.size);
         viewportRef.current?.enqueueHeroTask({
           id: `hammer_${Date.now()}_${Math.random()}`,
@@ -461,6 +554,16 @@ export function App() {
         return;
       }
 
+      // Field Kitchen -> collect a ready dish right away, otherwise open the kitchen window
+      if (ent.kind === 'kitchen') {
+        if (isCookReady(ent, Date.now())) {
+          applyEngineResult(collectCooking(cur, ent.id, Date.now()));
+        } else {
+          setFocusedKitchenId(ent.id);
+        }
+        return;
+      }
+
       // Natural Trees & Rocks -> Queue directly for Lumberjack / Stonecutter
       if (isNaturalResource(ent.kind)) {
         applyEngineResult(queueResourceForWorker(cur, ent.id, Date.now()));
@@ -472,6 +575,7 @@ export function App() {
         if (!ent.cropId) {
           setSeedPickerPlotId(ent.id);
         } else if (isCropReady(ent, Date.now())) {
+          if (!ensureEnergy()) return;
           const center = getEntityFootprintCenter(ent.gx, ent.gz, ent.kind, ent.rotation ?? 0);
           viewportRef.current?.enqueueHeroTask({
             id: `harvest_${Date.now()}_${Math.random()}`,
@@ -491,8 +595,10 @@ export function App() {
       focusedStationId,
       selectedWorkerStationId,
       growingPlotId,
+      focusedKitchenId,
       applyEngineResult,
       showToast,
+      ensureEnergy,
     ],
   );
 
@@ -610,9 +716,11 @@ export function App() {
   );
 
   // Requirement #1: When ANY building/worker/crop window is open, ground clicks are blocked!
-  const anyFullModalOpen = Boolean(activeModal || seedPickerPlotId || nameEditOpen || levelUp);
+  const anyFullModalOpen = Boolean(
+    activeModal || seedPickerPlotId || profileOpen || levelUp || openQuestId || dailyDay !== null,
+  );
   const anyBuildingWindowOpen = Boolean(
-    focusedStationId || selectedWorkerStationId || growingPlotId,
+    focusedStationId || selectedWorkerStationId || growingPlotId || focusedKitchenId,
   );
 
   return (
@@ -641,12 +749,11 @@ export function App() {
       />
 
       {phase === 'title' && (
-        <TitleOverlay
-          hasSavedGame={savedExists}
-          playerName={gameState.playerName}
-          onChangePlayerName={handleChangePlayerName}
-          onStart={handleStartFromTitle}
-          onExportZip={() => void handleExportZip()}
+        <AuthScreen
+          sessionAccount={account}
+          onAuthed={(acc) => enterGame(acc)}
+          onContinue={() => account && enterGame(account)}
+          onSwitchAccount={handleLogout}
         />
       )}
 
@@ -669,6 +776,7 @@ export function App() {
             onSelectTool={handleSelectTool}
             onOpenModal={(m) => {
               setFocusedStationId(null);
+              setFocusedKitchenId(null);
               setSelectedWorkerStationId(null);
               setGrowingPlotId(null);
               setSeedPickerPlotId(null);
@@ -692,13 +800,47 @@ export function App() {
               applyEngineResult(speedUpCrop(stateRef.current, id));
               setGrowingPlotId(null);
             }}
-            onEditName={() => {
-              setNameDraft(gameState.playerName);
-              setNameEditOpen(true);
+            onEditName={() => setProfileOpen(true)}
+            focusedKitchenId={focusedKitchenId}
+            onCloseKitchen={() => setFocusedKitchenId(null)}
+            onStartCooking={(id: string, recipeId: FoodId) => {
+              const res = startCooking(stateRef.current, id, recipeId, Date.now());
+              applyEngineResult(res);
+              if (res.changed) setFocusedKitchenId(null);
             }}
+            onCollectCooking={(id) => {
+              applyEngineResult(collectCooking(stateRef.current, id, Date.now()));
+              setFocusedKitchenId(null);
+            }}
+            onSpeedUpCooking={(id) => applyEngineResult(speedUpCooking(stateRef.current, id, Date.now()))}
             muted={muted}
             onToggleMute={handleToggleMute}
           />
+
+          <QuestBubbles state={gameState} onOpen={setOpenQuestId} />
+
+          {openQuestId && (
+            <QuestWindow
+              state={gameState}
+              questId={openQuestId}
+              onClose={() => setOpenQuestId(null)}
+              onClaim={(id) => {
+                applyEngineResult(claimQuest(stateRef.current, id));
+                setOpenQuestId(null);
+              }}
+            />
+          )}
+
+          {dailyDay !== null && !levelUp && (
+            <DailyBonusModal
+              day={dailyDay}
+              onClaim={() => {
+                applyEngineResult(claimDailyBonus(stateRef.current));
+                colonyAudio.play('chest');
+                setDailyDay(null);
+              }}
+            />
+          )}
 
           <RewardFxLayer />
 
@@ -720,55 +862,50 @@ export function App() {
             onSellResource={(key: ResourceKey, qty: number) =>
               applyEngineResult(sellResource(stateRef.current, key, qty))
             }
+            onEatFood={(key: ResourceKey) => applyEngineResult(eatFood(stateRef.current, key))}
+            onRefillEnergy={() => applyEngineResult(refillEnergyWithRubies(stateRef.current))}
+            now={now}
             onAdminAction={handleAdminAction}
           />
 
-          {/* Quick Nickname Edit Modal */}
-          {nameEditOpen && (
+          {/* Profile: who is playing + log out */}
+          {profileOpen && (
             <div
-              onClick={() => setNameEditOpen(false)}
-              className="fixed inset-0 z-40 flex items-center justify-center bg-[#140a03]/60 p-4 select-none"
+              data-testid="profile-modal"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => setProfileOpen(false)}
+              className="fixed inset-0 z-40 flex items-center justify-center bg-[#140a03]/60 p-4 select-none fade-in"
             >
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-xs rounded-3xl bg-gradient-to-b from-[#7d4d27] to-[#3b200d] p-2.5 border-[3px] border-[#e6b355] shadow-2xl"
-              >
-                <div className="rounded-2xl bg-[#fcf3dc] border-2 border-[#ba8c49] p-4 text-[#3b210d]">
-                  <h3 className="font-black text-base mb-2">Змінити нікнейм</h3>
-                  <input
-                    type="text"
-                    maxLength={18}
-                    value={nameDraft}
-                    onChange={(e) => setNameDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        const updated = setPlayerName(stateRef.current, nameDraft);
-                        setGameState(updated);
-                        saveColonyState(updated);
-                        setNameEditOpen(false);
-                      }
-                    }}
-                    className="w-full px-3 py-2 rounded-xl bg-white border-2 border-[#c79f60] font-extrabold text-sm text-[#381d07] focus:outline-none focus:border-[#d48b13]"
-                  />
+              <div onClick={(e) => e.stopPropagation()} className="w-full max-w-xs wood-frame wood-frame-sm pop-in">
+                <div className="parchment p-4 text-[#3b210d]">
+                  <div className="text-xs font-bold text-[#8a6a3e]">Колоніст</div>
+                  <div className="text-xl font-black leading-tight">{gameState.playerName}</div>
+                  <div className="mt-2 grid grid-cols-2 gap-1.5 text-[11px] font-bold text-[#6e4a22]">
+                    <span>Рівень: {gameState.level}</span>
+                    <span>Врожаїв: {gameState.stats.cropsHarvested}</span>
+                    <span>Дерев: {gameState.stats.treesChopped}</span>
+                    <span>Каменів: {gameState.stats.rocksMined}</span>
+                    <span>Завдань: {gameState.quests.claimed.length}</span>
+                    <span>Страв: {gameState.counters.cook ?? 0}</span>
+                  </div>
+                  <p className="mt-2 text-[10.5px] font-semibold text-[#8a6a3e] leading-snug">
+                    Прогрес зберігається автоматично в цьому браузері.
+                  </p>
                   <div className="mt-3 flex justify-end gap-2">
                     <button
                       type="button"
-                      onClick={() => setNameEditOpen(false)}
-                      className="px-3 py-1.5 rounded-xl bg-[#e3cfa3] font-extrabold text-xs cursor-pointer"
+                      onClick={() => setProfileOpen(false)}
+                      className="jelly jelly-wood px-3.5 py-1.5 text-xs"
                     >
-                      Скасувати
+                      Закрити
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        const updated = setPlayerName(stateRef.current, nameDraft);
-                        setGameState(updated);
-                        saveColonyState(updated);
-                        setNameEditOpen(false);
-                      }}
-                      className="px-4 py-1.5 rounded-xl bg-gradient-to-b from-[#6fe342] to-[#2e8712] border border-[#c8ffab] text-white font-black text-xs cursor-pointer"
+                      data-testid="profile-logout"
+                      onClick={handleLogout}
+                      className="jelly jelly-red px-3.5 py-1.5 text-xs"
                     >
-                      Зберегти
+                      Вийти
                     </button>
                   </div>
                 </div>
@@ -789,7 +926,10 @@ function playEventSound(
   prev: ColonyState,
 ): void {
   const texts = res.events.map((e) => e.text).join(' ');
-  if ((res.state.resources.wheat ?? 0) > (prev.resources.wheat ?? 0)) {
+  const gotCrop = (Object.keys(RESOURCE_META) as ResourceKey[]).some(
+    (k) => RESOURCE_META[k].kind !== 'material' && (res.state.resources[k] ?? 0) > (prev.resources[k] ?? 0),
+  );
+  if (gotCrop) {
     colonyAudio.play('harvest');
   } else if (/Посіяно/.test(texts)) {
     colonyAudio.play('plant');

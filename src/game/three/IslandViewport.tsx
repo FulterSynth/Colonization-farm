@@ -5,6 +5,7 @@ import { getEffectiveFootprint, ISLANDS } from '../catalog';
 import {
   canPlaceAt,
   getCropProgress,
+  isCookReady,
   getStationQueue,
   getStationStoredItems,
   isEntityOnLockedCliff,
@@ -1563,7 +1564,11 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
                 .map((it) => it.res[0])
                 .join('')
             : '';
-          const sig = `${ent.kind}_${ent.gx}_${ent.gz}_r${rot}_s${ent.size ?? 'm'}_${ent.cropId ?? ''}_${cropStage}_${buildSig}_q${queueRole ?? 'n'}_p${storedSig}`;
+          const cookSig =
+            ent.kind === 'kitchen' && ent.cookRecipeId
+              ? `${ent.cookRecipeId}${isCookReady(ent, now) ? 'R' : 'C'}`
+              : '';
+          const sig = `${ent.kind}_${ent.gx}_${ent.gz}_r${rot}_s${ent.size ?? 'm'}_${ent.cropId ?? ''}_${cropStage}_${buildSig}_q${queueRole ?? 'n'}_p${storedSig}_k${cookSig}`;
           const existing = entityMeshMap.get(ent.id);
 
           if (!existing || existing.signature !== sig) {
@@ -2096,6 +2101,7 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
               else if (ent.kind.startsWith('rock_')) hoverKind = 'rock';
               else if (ent.kind === 'plot' && ent.cropId && getCropProgress(ent, Date.now()) >= 1)
                 hoverKind = 'ready';
+              else if (ent.kind === 'kitchen' && isCookReady(ent, Date.now())) hoverKind = 'hand';
               else hoverKind = 'hand';
             }
           } else {
@@ -2866,6 +2872,14 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
           if (sails) {
             sails.rotation.z -= simDt * 1.35;
           }
+          if (rec.group.userData.hasSmoke) rec.group.traverse((child) => {
+            if (child.name === 'smokePuff') {
+              const base = (child.userData.baseY ??= child.position.y) as number;
+              const t = (elapsed * 0.45 + child.position.x * 3) % 1;
+              child.position.y = base + t * 0.5;
+              child.scale.setScalar(0.8 + t * 0.7);
+            }
+          });
           const badge = rec.group.getObjectByName('floatingBadge');
           if (badge) {
             badge.rotation.y = elapsed * 2.2;
