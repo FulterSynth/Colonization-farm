@@ -1,0 +1,6 @@
+{
+  "name": "Острів Колоністів",
+  "description": "Ізометрична 3D гра-ферма колоністів на тропічних островах у стилі «Зомбі Ферма» від Vizor з будівництвом, помічниками та експортом GitHub ZIP.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

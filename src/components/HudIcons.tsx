@@ -1,0 +1,453 @@
+import type { SVGProps } from 'react';
+import type { CropId } from '../game/types';
+
+export function TitleCrestSvg({ className = '' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 460 156"
+      className={className}
+      role="img"
+      aria-label="Острів Колоністів"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <defs>
+        <linearGradient id="goldPlaque" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#ffe599" />
+          <stop offset="52%" stopColor="#e5a235" />
+          <stop offset="100%" stopColor="#a86214" />
+        </linearGradient>
+        <linearGradient id="woodBanner" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#4c301c" />
+          <stop offset="100%" stopColor="#26160c" />
+        </linearGradient>
+      </defs>
+
+      <g transform="translate(230, 34)">
+        <circle r="24" fill="#26160c" stroke="url(#goldPlaque)" strokeWidth="3" />
+        <polygon points="0,-18 5,-4 18,0 5,4 0,18 -5,4 -18,0 -5,-4" fill="url(#goldPlaque)" />
+        <circle r="4.5" fill="#26160c" />
+      </g>
+
+      <path
+        d="M16 50 L444 50 L456 86 L444 122 L16 122 L4 86 Z"
+        fill="url(#woodBanner)"
+        stroke="url(#goldPlaque)"
+        strokeWidth="3.5"
+      />
+      <path
+        d="M25 58 L435 58 L445 86 L435 114 L25 114 L15 86 Z"
+        fill="none"
+        stroke="#c98b34"
+        strokeWidth="1.2"
+        strokeOpacity="0.6"
+      />
+      <circle cx="32" cy="86" r="4" fill="url(#goldPlaque)" />
+      <circle cx="428" cy="86" r="4" fill="url(#goldPlaque)" />
+
+      <text
+        x="230"
+        y="95"
+        textAnchor="middle"
+        fill="#fff6df"
+        fontFamily="'Playfair Display', Georgia, serif"
+        fontWeight="900"
+        fontSize="30"
+        letterSpacing="1.2"
+      >
+        ОСТРІВ КОЛОНІСТІВ
+      </text>
+
+      <path
+        d="M126 122 L334 122 L322 146 L138 146 Z"
+        fill="#8f3b22"
+        stroke="url(#goldPlaque)"
+        strokeWidth="2"
+      />
+      <text
+        x="230"
+        y="139"
+        textAnchor="middle"
+        fill="#ffeec4"
+        fontFamily="'Manrope', sans-serif"
+        fontWeight="700"
+        fontSize="12"
+        letterSpacing="2.4"
+      >
+        КОЛОНІАЛЬНА 3D ФЕРМА
+      </text>
+    </svg>
+  );
+}
+
+export function CoinIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 28 28" fill="none" aria-hidden="true" {...props}>
+      <circle cx="14" cy="14" r="12" fill="#b56a0e" stroke="#2c1606" strokeWidth="2" />
+      <circle cx="14" cy="14" r="9.2" fill="#ffd242" />
+      <path d="M9.5 10C11.2 8 16.5 8 18.2 10" stroke="#fff8d6" strokeWidth="2" strokeLinecap="round" />
+      <circle cx="14" cy="14" r="4" fill="#e09419" stroke="#995809" strokeWidth="1.2" />
+    </svg>
+  );
+}
+
+export function RubyIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 28 28" fill="none" aria-hidden="true" {...props}>
+      <polygon points="8,4 20,4 25,11 14,25 3,11" fill="#e02a60" stroke="#2b1218" strokeWidth="2" strokeLinejoin="round" />
+      <polygon points="8,4 20,4 17.5,11 10.5,11" fill="#ff8db2" />
+      <polygon points="10.5,11 17.5,11 14,25" fill="#ab1845" />
+    </svg>
+  );
+}
+
+export function EnergyIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 28 28" fill="none" aria-hidden="true" {...props}>
+      <polygon
+        points="16,2 5.5,15.5 13,15.5 11.2,26 22.5,12 15,12"
+        fill="#44e58d"
+        stroke="#102b1a"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      <polygon points="14.8,5.8 9.2,13.5 14,13.5" fill="#c2ffe0" />
+    </svg>
+  );
+}
+
+export function WoodIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <rect x="3" y="8" width="18" height="8" rx="3" fill="#9c6230" stroke="#241407" strokeWidth="1.8" />
+      <ellipse cx="18.5" cy="12" rx="2.5" ry="3.8" fill="#dfb079" stroke="#241407" strokeWidth="1.5" />
+      <path d="M6 11H13" stroke="#633a18" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function StoneIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <polygon points="5,18 3,11 9,5 17,6 21,13 18,19" fill="#9aa5ad" stroke="#241407" strokeWidth="1.8" strokeLinejoin="round" />
+      <polygon points="9,5 17,6 13,12 6,11" fill="#c7d0d6" />
+    </svg>
+  );
+}
+
+export function TropicalWoodIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <rect x="3" y="8" width="18" height="8" rx="3" fill="#d48c44" stroke="#241407" strokeWidth="1.8" />
+      <path d="M7 8.5 V15.5 M11.5 8.5 V15.5 M15.5 8.5 V15.5" stroke="#7d4719" strokeWidth="1.5" />
+      <ellipse cx="18.5" cy="12" rx="2.4" ry="3.7" fill="#f2c785" stroke="#241407" strokeWidth="1.4" />
+    </svg>
+  );
+}
+
+export function TropicalLeafIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M4 19 C5 10, 12 4, 20 5 C19 13, 13 19, 4 19 Z"
+        fill="#4bc938"
+        stroke="#163b12"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+      <path d="M5 18 L18 6.5 M10 13.5 L8 9.5 M14 10.5 L12 7 M12 12 L16 13" stroke="#1e5c16" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function WheatIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path d="M6 20 L18 5" stroke="#b87e16" strokeWidth="2.1" strokeLinecap="round" />
+      <ellipse cx="11" cy="14" rx="2.2" ry="3.6" transform="rotate(-35 11 14)" fill="#f7cb4d" stroke="#4d2f07" strokeWidth="1.3" />
+      <ellipse cx="14.5" cy="9.8" rx="2.2" ry="3.6" transform="rotate(-35 14.5 9.8)" fill="#ffe073" stroke="#4d2f07" strokeWidth="1.3" />
+      <ellipse cx="15.2" cy="14.2" rx="2.1" ry="3.4" transform="rotate(32 15.2 14.2)" fill="#e8b235" stroke="#4d2f07" strokeWidth="1.3" />
+    </svg>
+  );
+}
+
+/** Oversized tilted golden 5-point level star matching Vizor's top nameplate */
+export function GoldenLevelStarIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" {...props}>
+      <defs>
+        <linearGradient id="vizorStarGold" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#fff39e" />
+          <stop offset="50%" stopColor="#ffca28" />
+          <stop offset="100%" stopColor="#d9820b" />
+        </linearGradient>
+      </defs>
+      <polygon
+        points="24,3 30.2,16.2 44.5,18 34,27.8 36.8,42.2 24,35 11.2,42.2 14,27.8 3.5,18 17.8,16.2"
+        fill="url(#vizorStarGold)"
+        stroke="#4f2907"
+        strokeWidth="2.8"
+        strokeLinejoin="round"
+      />
+      <polygon
+        points="24,7.5 28.5,17.2 38.5,18.5 31.2,25.5 24,22"
+        fill="#fff8c4"
+        fillOpacity="0.65"
+      />
+    </svg>
+  );
+}
+
+/** Bottom-left Vizor Globe Map icon */
+export function GlobeMapIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 56 56" fill="none" aria-hidden="true" {...props}>
+      <defs>
+        <radialGradient id="globeSea" cx="38%" cy="32%" r="65%">
+          <stop offset="0%" stopColor="#6be0ff" />
+          <stop offset="60%" stopColor="#2692d6" />
+          <stop offset="100%" stopColor="#124e82" />
+        </radialGradient>
+      </defs>
+      <circle cx="28" cy="28" r="23" fill="url(#globeSea)" stroke="#2b1b0e" strokeWidth="2.8" />
+      <path
+        d="M14 20 C19 14, 28 15, 29 22 C30 27, 22 30, 17 28 Z"
+        fill="#69c93c"
+        stroke="#275c14"
+        strokeWidth="1.6"
+      />
+      <path
+        d="M32 25 C38 23, 45 28, 43 36 C40 42, 31 41, 29 35 C28 31, 29 27, 32 25 Z"
+        fill="#76d444"
+        stroke="#275c14"
+        strokeWidth="1.6"
+      />
+      <path
+        d="M17 36 C21 35, 25 39, 23 44 C19 45, 14 41, 17 36 Z"
+        fill="#8ad94e"
+        stroke="#275c14"
+        strokeWidth="1.4"
+      />
+      <ellipse cx="21" cy="16" rx="8" ry="4" transform="rotate(-24 21 16)" fill="#ffffff" fillOpacity="0.32" />
+    </svg>
+  );
+}
+
+/** Bottom-left Vizor Recipe Book icon */
+export function RecipeBookIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 56 56" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M12 12 L34 6 L46 16 L46 44 L24 50 L12 40 Z"
+        fill="#3b89d9"
+        stroke="#21160e"
+        strokeWidth="2.6"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M12 12 L24 22 L46 16 L46 44 L24 50 L12 40 Z"
+        fill="#2c6eb5"
+        stroke="#21160e"
+        strokeWidth="2.4"
+        strokeLinejoin="round"
+      />
+      <path d="M16 14 L34 9 L42 16 L24 21 Z" fill="#fff6df" stroke="#7a5e3c" strokeWidth="1.4" />
+      <rect x="26" y="23" width="16" height="19" rx="2" fill="#f7ebd0" stroke="#47331d" strokeWidth="1.5" />
+      {/* Utensil fork silhouette on cover */}
+      <path d="M34 27 V38 M31.5 27 V31.5 C31.5 33 36.5 33 36.5 31.5 V27" stroke="#6e4722" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Bottom-left GitHub ZIP Archive Crate icon */
+export function ZipArchiveIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 56 56" fill="none" aria-hidden="true" {...props}>
+      <rect x="9" y="13" width="38" height="32" rx="6" fill="#c77a28" stroke="#291709" strokeWidth="2.6" />
+      <rect x="9" y="13" width="38" height="12" rx="5" fill="#e69e3e" stroke="#291709" strokeWidth="2.4" />
+      <rect x="24" y="19" width="8" height="11" rx="2" fill="#ffe484" stroke="#4a280a" strokeWidth="2" />
+      <path d="M28 33 V41 M24 38 L28 42 L32 38" stroke="#fff7df" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** Shovel emblem protruding atop Vizor's carved stone РИНОК button */
+export function ShovelMarketIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 36 36" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M25 8 L17 16"
+        stroke="#7a4c22"
+        strokeWidth="3.5"
+        strokeLinecap="round"
+      />
+      <path
+        d="M23 6 L29 12"
+        stroke="#523114"
+        strokeWidth="3.2"
+        strokeLinecap="round"
+      />
+      <path
+        d="M18.5 14.5 L21.5 17.5 L15 26 C12.5 28.5 9.5 28.5 8 27 C6.5 25.5 6.5 22.5 9 20 Z"
+        fill="#dce5ea"
+        stroke="#273136"
+        strokeWidth="2.2"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/** Golden pointer/crate emblem protruding atop Vizor's carved stone СКЛАД button */
+export function StorageArrowIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 36 36" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M11 10 L27 15.5 L20.5 19.5 L25.5 24.5 L21.5 28.5 L16.5 23.5 L12.5 29 Z"
+        fill="#ffd646"
+        stroke="#362107"
+        strokeWidth="2.2"
+        strokeLinejoin="round"
+      />
+      <path d="M13.5 13 L23 16.2" stroke="#fff7c4" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Crisp illustrated icon for Wheat seed orb */
+export function CropSeedSvg({ cropId: _cropId, className = 'w-8 h-8' }: { cropId: CropId; className?: string }) {
+  return (
+    <svg viewBox="0 0 36 36" fill="none" className={className} aria-hidden="true">
+      <path d="M11 29 L25 9" stroke="#c98f22" strokeWidth="2.4" strokeLinecap="round" />
+      <ellipse cx="17" cy="20" rx="3" ry="5" transform="rotate(-35 17 20)" fill="#f7cb4d" stroke="#593a0b" strokeWidth="1.5" />
+      <ellipse cx="21" cy="15" rx="3" ry="5" transform="rotate(-35 21 15)" fill="#ffe073" stroke="#593a0b" strokeWidth="1.5" />
+      <ellipse cx="15" cy="15" rx="3" ry="5" transform="rotate(20 15 15)" fill="#f0bd3e" stroke="#593a0b" strokeWidth="1.5" />
+      <ellipse cx="23" cy="21" rx="3" ry="5" transform="rotate(35 23 21)" fill="#e8b235" stroke="#593a0b" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
+export function ColonistAvatarSvg(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" {...props}>
+      <defs>
+        <radialGradient id="avatarSky" cx="50%" cy="35%" r="65%">
+          <stop offset="0%" stopColor="#8ed4f0" />
+          <stop offset="100%" stopColor="#1e6b8a" />
+        </radialGradient>
+        <linearGradient id="avatarBrass" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#ffe599" />
+          <stop offset="55%" stopColor="#d9942a" />
+          <stop offset="100%" stopColor="#7c470c" />
+        </linearGradient>
+      </defs>
+      <circle cx="32" cy="32" r="29" fill="url(#avatarSky)" stroke="url(#avatarBrass)" strokeWidth="4" />
+      <path d="M12 56 C14 44 22 41 32 41 C42 41 50 44 52 56 Z" fill="#24587e" stroke="#162e42" strokeWidth="2" />
+      <path d="M27 42 L32 51 L37 42" fill="#f2e4c9" />
+      <circle cx="32" cy="31" r="11.5" fill="#f3c69f" stroke="#5c391e" strokeWidth="1.6" />
+      <circle cx="28" cy="30" r="1.6" fill="#2b1b10" />
+      <circle cx="36" cy="30" r="1.6" fill="#2b1b10" />
+      <path d="M28.5 35.5 Q32 38.5 35.5 35.5" stroke="#5c391e" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+      <path d="M15 24 Q32 16 49 24 L45 27 Q32 23 19 27 Z" fill="#4a2e18" stroke="#24140a" strokeWidth="1.6" />
+      <path d="M21 22 Q32 11 43 22 Z" fill="#5e3a1f" stroke="#24140a" strokeWidth="1.6" />
+      <circle cx="32" cy="19.5" r="2.6" fill="#ffe07d" stroke="#7c470c" strokeWidth="1" />
+    </svg>
+  );
+}
+
+/** Vizor Icon-Only Tool 1: Shovel digging rich earth ("Вскопка землі") */
+export function ToolDigShovelIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 40 40" fill="none" aria-hidden="true" {...props}>
+      {/* Sculpted tilled soil mound */}
+      <path
+        d="M6 31 C9 25.5, 17 24.5, 22 27.5 C26 26, 32 27.5, 34 31.5 C34 33.5, 28 35, 20 35 C12 35, 6 33.5, 6 31 Z"
+        fill="#7d4c24"
+        stroke="#2b1708"
+        strokeWidth="2.2"
+        strokeLinejoin="round"
+      />
+      <path d="M11 31.5 C15 29.5, 22 29.8, 28 31.8" stroke="#4f2d12" strokeWidth="1.6" strokeLinecap="round" />
+      {/* Wooden shovel handle & T-grip */}
+      <path d="M30 8 L19 19" stroke="#d99a4e" strokeWidth="4.2" strokeLinecap="round" />
+      <path d="M30 8 L19 19" stroke="#47280d" strokeWidth="4.2" strokeLinecap="round" strokeOpacity="0.28" />
+      <path d="M26.5 5.5 L33.5 12.5" stroke="#995b22" strokeWidth="4" strokeLinecap="round" />
+      <path d="M26.5 5.5 L33.5 12.5" stroke="#ffe0a6" strokeWidth="1.2" strokeLinecap="round" />
+      {/* Steel spade blade plunging into the soil */}
+      <path
+        d="M17.5 15.5 L23 21 L16.2 29.2 C14.2 31.2, 11.4 31, 10.2 29.8 C9 28.6, 8.8 25.8, 10.8 23.8 Z"
+        fill="#dce7ed"
+        stroke="#232f38"
+        strokeWidth="2.2"
+        strokeLinejoin="round"
+      />
+      <path d="M14.5 22 L19.5 17" stroke="#ffffff" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Vizor Icon-Only Tool 2: 4-Way Golden/Cyan Move Arrows ("Перемістити") */
+export function ToolMoveArrowsIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 40 40" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M20 5 L26 12 H22.5 V17.5 H28 V14 L35 20 L28 26 V22.5 H22.5 V28 H26 L20 35 L14 28 H17.5 V22.5 H12 V26 L5 20 L12 14 V17.5 H17.5 V12 H14 Z"
+        fill="#62e0ff"
+        stroke="#133a4f"
+        strokeWidth="2.2"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M20 7.5 L23.5 11.5 H20.8 V19.2 H19.2 V11.5 H16.5 Z"
+        fill="#d9f8ff"
+      />
+      <circle cx="20" cy="20" r="2.6" fill="#fff7cc" stroke="#133a4f" strokeWidth="1.4" />
+    </svg>
+  );
+}
+
+/** Vizor Icon-Only Tool 3: Golden Coin Stack Sale Emblem ("Продати") */
+export function ToolSellCoinsIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 40 40" fill="none" aria-hidden="true" {...props}>
+      {/* Back coin */}
+      <circle cx="15.5" cy="18" r="10.5" fill="#d98714" stroke="#361c05" strokeWidth="2.2" />
+      <circle cx="15.5" cy="18" r="7.5" fill="#ffcf42" />
+      {/* Front embossed coin */}
+      <circle cx="23.5" cy="22.5" r="11" fill="#c9780e" stroke="#361c05" strokeWidth="2.3" />
+      <circle cx="23.5" cy="22.5" r="8.2" fill="#ffe05c" />
+      <path d="M18.5 18.2 C20.5 16.2, 26.2 16.2, 28.2 18.2" stroke="#fff9d9" strokeWidth="2" strokeLinecap="round" />
+      {/* Coin center star/emblem */}
+      <path
+        d="M23.5 17.5 L24.9 20.6 L28.2 21 L25.7 23.2 L26.4 26.5 L23.5 24.8 L20.6 26.5 L21.3 23.2 L18.8 21 L22.1 20.6 Z"
+        fill="#cf7a0a"
+      />
+    </svg>
+  );
+}
+
+/** Vizor Icon-Only Tool 4: Wooden Warehouse Crate with Store-Down Arrow ("На склад") */
+export function ToolStoreCrateIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 40 40" fill="none" aria-hidden="true" {...props}>
+      {/* Wooden shipping crate */}
+      <rect x="7" y="17" width="26" height="17" rx="3.5" fill="#b8712c" stroke="#2c1708" strokeWidth="2.3" />
+      <path d="M7 22.5 H33 M14 22.5 V34 M26 22.5 V34" stroke="#593212" strokeWidth="2" />
+      <rect x="7" y="17" width="26" height="5.5" rx="2" fill="#e09c48" stroke="#2c1708" strokeWidth="2.2" />
+      {/* Bold golden downward arrow indicating pack-to-storage */}
+      <path
+        d="M20 4.5 V16 M13.5 11.5 L20 18.5 L26.5 11.5"
+        stroke="#2c1708"
+        strokeWidth="6.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M20 5 V16 M14 11.8 L20 18 L26 11.8"
+        stroke="#ffe46b"
+        strokeWidth="3.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
