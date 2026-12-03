@@ -512,3 +512,71 @@ export function BarnIcon(props: SVGProps<SVGSVGElement>) {
     </svg>
   );
 }
+
+/** Golden cup for the "Лідери" HUD button */
+export function TrophyIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M18 14 C6 14 6 32 22 33 M46 14 C58 14 58 32 42 33"
+        stroke="#3b1d06"
+        strokeWidth="7"
+        strokeLinecap="round"
+      />
+      <path
+        d="M18 14 C6 14 6 32 22 33 M46 14 C58 14 58 32 42 33"
+        stroke="#ffc928"
+        strokeWidth="3"
+        strokeLinecap="round"
+      />
+      <path
+        d="M16 9 H48 V20 C48 32 41 39 32 39 C23 39 16 32 16 20 Z"
+        fill="#ffc928"
+        stroke="#3b1d06"
+        strokeWidth="3"
+        strokeLinejoin="round"
+      />
+      <path d="M22 13 V21 C22 27 25 31 28 33" stroke="#fff3b0" strokeWidth="3" strokeLinecap="round" />
+      <rect x="28" y="38" width="8" height="8" fill="#e8a21b" stroke="#3b1d06" strokeWidth="2.6" />
+      <path d="M19 55 L22 46 H42 L45 55 Z" fill="#a8622a" stroke="#3b1d06" strokeWidth="3" strokeLinejoin="round" />
+      <path
+        d="M32 15.5 L34 19.6 L38.5 20.2 L35.2 23.3 L36 27.8 L32 25.6 L28 27.8 L28.8 23.3 L25.5 20.2 L30 19.6 Z"
+        fill="#fff6d0"
+        stroke="#b06d08"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/** Two waving colonists for the "Сусіди" HUD button */
+export function NeighboursIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" {...props}>
+      {/* back colonist */}
+      <path d="M36 56 C36 44 42 39 48 39 C54 39 60 44 60 56 Z" fill="#3f8fd8" stroke="#3b1d06" strokeWidth="3" />
+      <circle cx="48" cy="30" r="9" fill="#ffd2a6" stroke="#3b1d06" strokeWidth="3" />
+      <path d="M37 25 Q48 14 59 25 Q48 21 37 25 Z" fill="#3a2a1c" stroke="#3b1d06" strokeWidth="2.4" strokeLinejoin="round" />
+      <circle cx="45" cy="31" r="1.5" fill="#3b1d06" />
+      <circle cx="51" cy="31" r="1.5" fill="#3b1d06" />
+      {/* front colonist */}
+      <path d="M4 58 C4 44 11 38 20 38 C29 38 36 44 36 58 Z" fill="#55c41a" stroke="#3b1d06" strokeWidth="3" />
+      <circle cx="20" cy="27" r="10.5" fill="#ffd2a6" stroke="#3b1d06" strokeWidth="3" />
+      <path
+        d="M6 22 Q20 6 34 22 L30 23 Q20 16 10 23 Z"
+        fill="#f2452e"
+        stroke="#3b1d06"
+        strokeWidth="2.6"
+        strokeLinejoin="round"
+      />
+      <circle cx="16.5" cy="28" r="1.7" fill="#3b1d06" />
+      <circle cx="23.5" cy="28" r="1.7" fill="#3b1d06" />
+      <path d="M15.5 32.5 Q20 36.5 24.5 32.5" stroke="#3b1d06" strokeWidth="2" strokeLinecap="round" />
+      {/* waving hand */}
+      <path d="M33 44 L41 33" stroke="#3b1d06" strokeWidth="7" strokeLinecap="round" />
+      <path d="M33 44 L41 33" stroke="#55c41a" strokeWidth="3" strokeLinecap="round" />
+      <circle cx="42" cy="31" r="4" fill="#ffd2a6" stroke="#3b1d06" strokeWidth="2.4" />
+    </svg>
+  );
+}

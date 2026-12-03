@@ -1,6 +1,7 @@
 /**
  * Pure helpers for the online features (no Firebase imports here, so they are easy to test).
  */
+import { XP_PER_LEVEL } from '../game/catalog';
 
 /** Lower-cased, trimmed nickname: the identity of a player */
 export function normalizeNick(nick: string): string {
@@ -73,4 +74,58 @@ export function authErrorText(code: string | undefined): string {
     default:
       return 'Не вдалося увійти. Спробуйте ще раз.';
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Leaderboard                                                          */
+/* ------------------------------------------------------------------ */
+
+/** All experience ever earned: the XP of every finished level plus the current bar */
+export function totalXp(level: number, xp: number): number {
+  let sum = 0;
+  for (let l = 1; l < Math.max(1, Math.floor(level)); l += 1) sum += XP_PER_LEVEL(l);
+  return sum + Math.max(0, Math.floor(xp));
+}
+
+export interface LeaderEntry {
+  nick: string;
+  level: number;
+  score: number;
+  updatedAt: number;
+}
+
+export interface LeaderRow extends LeaderEntry {
+  uid: string;
+}
+
+/** Leaderboard record for a save text (null if it is not a readable island) */
+export function leaderEntryFromSave(raw: string): LeaderEntry | null {
+  try {
+    const st = JSON.parse(raw) as { playerName?: unknown; level?: unknown; xp?: unknown; lastSavedAt?: unknown };
+    const level = typeof st.level === 'number' && st.level >= 1 ? Math.floor(st.level) : 1;
+    const xp = typeof st.xp === 'number' ? st.xp : 0;
+    const nick = typeof st.playerName === 'string' ? st.playerName.trim().slice(0, 18) : '';
+    if (!nick) return null;
+    return {
+      nick,
+      level,
+      score: totalXp(level, xp),
+      updatedAt: typeof st.lastSavedAt === 'number' ? st.lastSavedAt : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Valid rows of a /leaderboard snapshot, best first (ties: who got there first) */
+export function rankLeaders(raw: unknown): LeaderRow[] {
+  if (!raw || typeof raw !== 'object') return [];
+  const rows: LeaderRow[] = [];
+  for (const [uid, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!v || typeof v !== 'object') continue;
+    const e = v as Partial<LeaderEntry>;
+    if (typeof e.nick !== 'string' || typeof e.score !== 'number' || typeof e.level !== 'number') continue;
+    rows.push({ uid, nick: e.nick, level: e.level, score: e.score, updatedAt: Number(e.updatedAt) || 0 });
+  }
+  return rows.sort((a, b) => b.score - a.score || a.updatedAt - b.updatedAt || a.nick.localeCompare(b.nick));
 }

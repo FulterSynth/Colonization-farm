@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameHud } from './components/GameHud';
 import { Modals } from './components/Modals';
 import { AuthScreen } from './components/AuthScreen';
+import { OnlineModal } from './components/OnlineModal';
 import { DailyBonusModal } from './components/DailyBonusModal';
 import { LevelUpModal } from './components/LevelUpModal';
 import { RewardFxLayer, spawnRewardsForDelta } from './components/RewardFx';
@@ -114,6 +115,7 @@ export function App() {
   const [seedPickerPlotId, setSeedPickerPlotId] = useState<string | null>(null);
   const [growingPlotId, setGrowingPlotId] = useState<string | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [leadersOpen, setLeadersOpen] = useState(false);
   const [focusedKitchenId, setFocusedKitchenId] = useState<string | null>(null);
   const [dailyDay, setDailyDay] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -210,7 +212,8 @@ export function App() {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (e.code === 'Escape') {
-        if (profileOpen) setProfileOpen(false);
+        if (leadersOpen) setLeadersOpen(false);
+        else if (profileOpen) setProfileOpen(false);
         else if (activeModal) setActiveModal(null);
         else if (focusedKitchenId) setFocusedKitchenId(null);
         else if (seedPickerPlotId) setSeedPickerPlotId(null);
@@ -229,6 +232,7 @@ export function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [
+    leadersOpen,
     profileOpen,
     focusedKitchenId,
     activeModal,
@@ -269,6 +273,7 @@ export function App() {
     setGrowingPlotId(null);
     setFocusedKitchenId(null);
     setProfileOpen(false);
+    setLeadersOpen(false);
     setLevelUp(null);
   }, []);
 
@@ -762,7 +767,7 @@ export function App() {
 
   // Requirement #1: When ANY building/worker/crop window is open, ground clicks are blocked!
   const anyFullModalOpen = Boolean(
-    activeModal || seedPickerPlotId || profileOpen || levelUp || dailyDay !== null,
+    activeModal || seedPickerPlotId || profileOpen || leadersOpen || levelUp || dailyDay !== null,
   );
   const anyBuildingWindowOpen = Boolean(
     focusedStationId || selectedWorkerStationId || growingPlotId || focusedKitchenId,
@@ -866,6 +871,13 @@ export function App() {
             onSpeedUpCooking={(id) => applyEngineResult(speedUpCooking(stateRef.current, id, Date.now()))}
             muted={muted}
             onToggleMute={handleToggleMute}
+            onOpenLeaders={() => {
+              setActiveModal(null);
+              setFocusedStationId(null);
+              setFocusedKitchenId(null);
+              setSelectedWorkerStationId(null);
+              setLeadersOpen(true);
+            }}
           />
 
           {dailyDay !== null && !levelUp && (
@@ -901,6 +913,10 @@ export function App() {
             }
             onAdminAction={handleAdminAction}
           />
+
+          {leadersOpen && (
+            <OnlineModal account={account} state={gameState} onClose={() => setLeadersOpen(false)} />
+          )}
 
           {/* Profile: who is playing + log out */}
           {profileOpen && (

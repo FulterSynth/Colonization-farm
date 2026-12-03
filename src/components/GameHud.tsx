@@ -58,6 +58,7 @@ import {
   RubyIcon,
   BarnIcon,
   MarketStallIcon,
+  TrophyIcon,
   SpeakerIcon,
   StoneIcon,
   ToolDigShovelIcon,
@@ -126,6 +127,7 @@ interface GameHudProps {
   onSpeedUpCooking: (kitchenId: string) => void;
   muted: boolean;
   onToggleMute: () => void;
+  onOpenLeaders: () => void;
 }
 
 export function GameHud({
@@ -165,6 +167,7 @@ export function GameHud({
   onSpeedUpCooking,
   muted,
   onToggleMute,
+  onOpenLeaders,
 }: GameHudProps) {
   const shownCoins = useTweenedNumber(state.coins);
   const shownRubies = useTweenedNumber(state.rubies);
@@ -1106,6 +1109,23 @@ export function GameHud({
       {/* ========================================================================
           BOTTOM-RIGHT: big round "Ринок" & "Склад" buttons
          ======================================================================== */}
+      {/* Online: leaderboard (and neighbours) on the right edge, above the market */}
+      <div
+        onPointerDown={stopCanvasBleed}
+        className="pointer-events-auto absolute right-4 sm:right-6 bottom-[8.2rem] sm:bottom-[9.4rem] flex flex-col items-center gap-6"
+      >
+        <button
+          type="button"
+          data-testid="hud-leaders-btn"
+          onClick={onOpenLeaders}
+          className="hud-round group !w-14 !h-14 sm:!w-16 sm:!h-16"
+          aria-label="Лідери"
+        >
+          <TrophyIcon className="w-9 h-9 sm:w-10 sm:h-10 -mt-0.5 group-hover:rotate-[-8deg] transition-transform" />
+          <span className="hud-round-label toon-text-sm text-[11px] sm:text-xs">Лідери</span>
+        </button>
+      </div>
+
       <div
         onPointerDown={stopCanvasBleed}
         className="pointer-events-auto absolute bottom-6 right-4 sm:right-6 flex items-end gap-5 sm:gap-7"

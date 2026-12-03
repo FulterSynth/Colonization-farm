@@ -23,10 +23,13 @@ import { getFirebase, trackEvent, withTimeout } from './firebase';
 import {
   authErrorText,
   isOfflineAuthError,
+  leaderEntryFromSave,
   nickKey,
   nickToEmail,
   normalizeNick,
   pickNewerSave,
+  rankLeaders,
+  type LeaderRow,
   type SaveCandidate,
 } from './logic';
 
@@ -298,7 +301,10 @@ export async function cloudLogout(): Promise<void> {
 async function writeCloudSave(uid: string, raw: string): Promise<void> {
   const { db } = await getFirebase();
   const { ref, set } = await import('firebase/database');
-  await set(ref(db, `saves/${uid}`), { data: raw, savedAt: savedAtOf(raw), v: 1 });
+  const entry = leaderEntryFromSave(raw);
+  // The leaderboard row is a bonus: a failure there must not fail the save
+  const board = entry ? set(ref(db, `leaderboard/${uid}`), entry).catch(() => {}) : Promise.resolve();
+  await Promise.all([set(ref(db, `saves/${uid}`), { data: raw, savedAt: savedAtOf(raw), v: 1 }), board]);
 }
 
 async function readCloudSave(uid: string): Promise<SaveCandidate | null> {
@@ -331,6 +337,23 @@ export async function loadAccountSave(acc: PlayerAccount): Promise<LoadedSave> {
   } catch {
     return { raw: localRaw, from: localRaw ? 'local' : null, cloudChecked: false };
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Leaderboard                                                          */
+/* ------------------------------------------------------------------ */
+
+export const LEADERBOARD_SIZE = 50;
+
+/** Top players by total experience (needs an online account: the board is for signed-in players) */
+export async function fetchLeaderboard(): Promise<LeaderRow[]> {
+  const { db } = await withTimeout(getFirebase(), AUTH_TIMEOUT_MS);
+  const { ref, get, query, orderByChild, limitToLast } = await import('firebase/database');
+  const snap = await withTimeout(
+    get(query(ref(db, 'leaderboard'), orderByChild('score'), limitToLast(LEADERBOARD_SIZE))),
+    READ_TIMEOUT_MS,
+  );
+  return rankLeaders(snap.val());
 }
 
 /**
