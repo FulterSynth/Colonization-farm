@@ -890,9 +890,37 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
       }
 
       // Hero Colonist standing on open lower clearing near Colony Hall (A* collision-avoiding walk & walk-before-action!)
+      // Cartoon life for every colonist: blinking eyes and a bobbling big head
+      const lively: Array<{ root: THREE.Object3D; eyes: THREE.Object3D | undefined; head: THREE.Object3D | undefined; seed: number }> = [];
+      function makeLively(mesh: THREE.Object3D): void {
+        lively.push({
+          root: mesh,
+          eyes: mesh.getObjectByName('blinkEyes'),
+          head: mesh.getObjectByName('headGroup'),
+          seed: Math.random() * 10,
+        });
+      }
+      function animateLively(t: number): void {
+        for (let i = lively.length - 1; i >= 0; i -= 1) {
+          const l = lively[i];
+          if (l.root !== heroMesh && !l.root.parent) {
+            lively.splice(i, 1);
+            continue;
+          }
+          const period = 3.1 + (l.seed % 1.7);
+          const ph = (t + l.seed) % period;
+          if (l.eyes) l.eyes.scale.y = ph < 0.12 ? 0.12 : 1;
+          if (l.head) {
+            l.head.rotation.z = Math.sin(t * 1.7 + l.seed) * 0.06;
+            l.head.rotation.x = (l.head.userData.baseTiltX ?? 0) + Math.sin(t * 1.3 + l.seed * 2) * 0.035;
+          }
+        }
+      }
+
       const heroMesh = buildColonistMesh(mats, 'hero');
       heroMesh.position.set(1.2, getTerrainHeight(1.2, 4.2), 4.2);
       scene.add(heroMesh);
+      makeLively(heroMesh);
       let heroWaypoints: WorldPoint[] = [];
       let heroTaskQueue: HeroQueuedTask[] = [];
       let heroActiveTask: HeroQueuedTask | null = null;
@@ -1736,6 +1764,7 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
           } else {
             const role: 'lumberjack' | 'miner' = hut.kind === 'lumberjack_hut' ? 'lumberjack' : 'miner';
             const wMesh = buildColonistMesh(mats, role);
+            makeLively(wMesh);
             // Tag visible worker meshes first (excluding flat ground contact shadow)
             wMesh.traverse((c) => {
               if ((c as THREE.Mesh).isMesh) {
@@ -2496,6 +2525,7 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
         const simDt = hitstopTimer > 0 ? 0 : dt;
         elapsed += simDt;
         shaderUniforms.uTime.value = elapsed;
+        animateLively(elapsed);
 
         cropRefreshAcc += dt;
         if (cropRefreshAcc >= 1.5) {

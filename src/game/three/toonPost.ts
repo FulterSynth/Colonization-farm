@@ -53,9 +53,10 @@ void main() {
 
   vec3 col = base.rgb;
 
-  // Warm storybook grade: golden highlights, softer neon greens, slightly creamy shadows
+  // Juicy cartoon grade: punchy saturation, golden highlights, slightly creamy shadows
   float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  col = mix(vec3(luma), col, 0.9);
+  col = mix(vec3(luma), col, 1.04);
+  col = max(col, vec3(0.0));
   col *= vec3(1.05, 1.0, 0.9);
   col = mix(col, col * vec3(1.03, 0.97, 0.88) + vec3(0.012, 0.008, 0.0), 0.5);
 
@@ -106,7 +107,7 @@ export function createToonPost(
   const updateTexel = (w: number, h: number) => {
     // Line width follows CSS pixels, so outlines look the same on retina and regular screens
     const dpr = renderer.getPixelRatio();
-    const px = Math.max(1, dpr * 0.9);
+    const px = Math.max(1, dpr * 1.25);
     material.uniforms.uTexel.value.set(px / w, px / h);
   };
   updateTexel(size.x, size.y);

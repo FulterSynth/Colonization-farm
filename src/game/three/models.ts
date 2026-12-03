@@ -532,7 +532,7 @@ export function buildColonistMesh(
 
   // Articulated legs with rounded boots
   const legGeo = new THREE.CapsuleGeometry(0.072, 0.2, 5, 8);
-  const bootGeo = new THREE.SphereGeometry(0.088, 10, 8);
+  const bootGeo = new THREE.SphereGeometry(0.1, 10, 8);
 
   const leftLegPivot = new THREE.Group();
   leftLegPivot.name = 'leftLegPivot';
@@ -586,7 +586,13 @@ export function buildColonistMesh(
 
   // Expressive Storybook Head (slightly warm charming proportions like Vizor characters)
   const headGroup = new THREE.Group();
-  headGroup.position.y = 0.64;
+  headGroup.name = 'headGroup';
+  headGroup.position.y = 0.72;
+  // Chibi proportions: an oversized head on a small round body
+  headGroup.scale.setScalar(1.42);
+  // Face tilted up towards the overhead camera so the goofy expressions are readable
+  headGroup.rotation.x = -0.32;
+  headGroup.userData.baseTiltX = -0.32;
   upperBody.add(headGroup);
 
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 14, 12), skinMat);
@@ -602,22 +608,49 @@ export function buildColonistMesh(
   headGroup.add(earL, earR);
 
   // Expressive bright eyes with dark pupils
-  const eyeGeo = new THREE.SphereGeometry(0.052, 10, 8);
-  const pupilGeo = new THREE.SphereGeometry(0.028, 8, 8);
-  for (const sx of [-0.078, 0.078]) {
+  const eyeGeo = new THREE.SphereGeometry(0.064, 12, 10);
+  const pupilGeo = new THREE.SphereGeometry(0.036, 10, 8);
+  const glintGeo = new THREE.SphereGeometry(0.013, 6, 6);
+  const eyes = new THREE.Group();
+  eyes.name = 'blinkEyes';
+  eyes.position.set(0, 0.035, 0);
+  headGroup.add(eyes);
+  // Each character gets a slightly different, goofy look
+  const eyeSpread = variant === 'miner' ? 0.072 : 0.082;
+  const lookUp = variant === 'lumberjack' ? 0.012 : 0;
+  for (const sx of [-eyeSpread, eyeSpread]) {
     const eye = new THREE.Mesh(eyeGeo, eyeWhiteMat);
-    eye.position.set(sx, 0.03, 0.175);
+    eye.scale.set(1, variant === 'miner' ? 1.18 : 1.08, 0.7);
+    eye.position.set(sx, 0, 0.168);
     const pupil = new THREE.Mesh(pupilGeo, eyePupilMat);
-    pupil.position.set(sx, 0.03, 0.215);
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.022, 0.025), hairMat);
-    brow.position.set(sx, 0.095, 0.185);
-    brow.rotation.z = sx < 0 ? 0.1 : -0.1;
-    headGroup.add(eye, pupil, brow);
+    pupil.scale.set(1, 1.15, 0.6);
+    pupil.position.set(sx + (sx < 0 ? 0.008 : -0.008), lookUp - 0.004, 0.207);
+    const glint = new THREE.Mesh(glintGeo, eyeWhiteMat);
+    glint.position.set(sx + 0.012, lookUp + 0.016, 0.226);
+    eyes.add(eye, pupil, glint);
+    const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, 0.06, 3, 6), hairMat);
+    brow.rotation.z = Math.PI / 2 + (sx < 0 ? -0.22 : 0.22) * (variant === 'miner' ? -1 : 1);
+    brow.position.set(sx, 0.105, 0.19);
+    headGroup.add(brow);
   }
 
+  // Big toothy grin
+  const mouthMat = new THREE.MeshStandardMaterial({ color: 0x5a1a14, roughness: 0.6 });
+  const grin = new THREE.Mesh(
+    new THREE.SphereGeometry(0.07, 12, 8, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5),
+    mouthMat,
+  );
+  grin.scale.set(1.05, 0.62, 0.45);
+  grin.position.set(0.01, -0.075, 0.178);
+  const teeth = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.022, 0.02), eyeWhiteMat);
+  teeth.position.set(0.01, -0.082, 0.205);
+  headGroup.add(grin, teeth);
+
   // Cute sculpted nose & rosy cheeks
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 8), skinMat);
-  nose.position.set(0, -0.02, 0.215);
+  const noseMat = variant === 'miner' ? cheekMat : skinMat;
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(variant === 'hero' ? 0.042 : 0.056, 10, 8), noseMat);
+  nose.scale.set(1, 0.9, 1.1);
+  nose.position.set(0, -0.022, 0.222);
   const cheekL = new THREE.Mesh(new THREE.SphereGeometry(0.034, 8, 8), cheekMat);
   cheekL.scale.set(1.2, 0.7, 0.5);
   cheekL.position.set(-0.125, -0.035, 0.165);
@@ -632,29 +665,43 @@ export function buildColonistMesh(
 
   // Role-specific facial hair & iconic headwear!
   if (variant === 'hero') {
-    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.35, 0.05, 14), hatMat);
-    brim.position.set(0, 0.14, 0);
-    brim.rotation.x = -0.08;
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.21, 0.18, 12), hatMat);
-    crown.position.set(0, 0.24, -0.01);
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.212, 0.215, 0.045, 12), mats.brass);
-    band.position.set(0, 0.17, -0.01);
-    const feather = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.28, 6), mats.berryRed);
-    feather.position.set(0.17, 0.3, -0.04);
-    feather.rotation.z = -0.45;
-    headGroup.add(brim, crown, band, feather);
+    // Oversized colonial tricorn with gold trim and a floppy red feather
+    const crown = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), hatMat);
+    crown.scale.set(1.05, 0.85, 1.05);
+    crown.position.set(0, 0.15, -0.01);
+    const tri = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.1, 3), hatMat);
+    tri.rotation.y = Math.PI / 6 + Math.PI;
+    tri.position.set(0, 0.17, 0);
+    tri.scale.set(1, 1, 0.92);
+    // Gold edge: a slightly bigger, thinner triangle under the brim, so only its rim peeks out
+    const trim = new THREE.Mesh(new THREE.CylinderGeometry(0.378, 0.378, 0.06, 3), mats.brass);
+    trim.rotation.y = tri.rotation.y;
+    trim.scale.copy(tri.scale);
+    trim.position.set(0, 0.165, 0);
+    const feather = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.3, 4, 8), mats.berryRed);
+    feather.scale.set(1, 1, 0.45);
+    feather.position.set(0.2, 0.33, -0.08);
+    feather.rotation.z = -0.9;
+    headGroup.add(tri, trim, crown, feather);
   } else if (variant === 'lumberjack') {
     // Warm bushy beard + cozy knit lumberjack beanie!
-    const beard = new THREE.Mesh(new THREE.SphereGeometry(0.145, 10, 8), hairMat);
-    beard.scale.set(1.15, 0.85, 0.85);
-    beard.position.set(0, -0.11, 0.11);
+    const beard = new THREE.Mesh(createOrganicBlobGeo(0.17, 2, 0.12, 0.9), hairMat);
+    beard.scale.set(1.15, 1.0, 0.8);
+    beard.position.set(0, -0.15, 0.1);
+    const plaid = new THREE.MeshStandardMaterial({ color: 0x3a1510, roughness: 0.75 });
+    for (const y of [0.17, 0.3]) {
+      const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.226, 0.226, 0.035, 14), plaid);
+      stripe.scale.set(1.08, 1, 0.92);
+      stripe.position.y = y;
+      upperBody.add(stripe);
+    }
     const beanie = new THREE.Mesh(new THREE.SphereGeometry(0.225, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), hatMat);
     beanie.position.y = 0.06;
     const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.045, 8, 16), mats.clothWhite);
     cuff.rotation.x = Math.PI / 2;
     cuff.position.y = 0.1;
-    const pom = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 8), mats.clothWhite);
-    pom.position.set(0, 0.3, -0.04);
+    const pom = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), mats.clothWhite);
+    pom.position.set(0, 0.32, -0.04);
     headGroup.add(beard, beanie, cuff, pom);
   } else {
     // Sturdy yellow miner hard-hat with glowing brass headlamp!
@@ -667,15 +714,19 @@ export function buildColonistMesh(
     lampHousing.position.set(0, 0.2, 0.22);
     const lampBulb = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), mats.lanternGlow);
     lampBulb.position.set(0, 0.2, 0.25);
-    const mustache = new THREE.Mesh(new THREE.CapsuleGeometry(0.032, 0.11, 4, 6), hairMat);
-    mustache.rotation.z = Math.PI / 2;
-    mustache.position.set(0, -0.075, 0.19);
+    const mustache = new THREE.Group();
+    for (const sx of [-1, 1]) {
+      const half = new THREE.Mesh(new THREE.CapsuleGeometry(0.036, 0.12, 4, 8), hairMat);
+      half.rotation.z = Math.PI / 2 + sx * 0.55;
+      half.position.set(sx * 0.07, -0.08, 0.2);
+      mustache.add(half);
+    }
     headGroup.add(helmet, visor, lampHousing, lampBulb, mustache);
   }
 
   // Left arm with sleeve & hand
   const armGeo = new THREE.CapsuleGeometry(0.058, 0.2, 5, 8);
-  const handGeo = new THREE.SphereGeometry(0.062, 8, 8);
+  const handGeo = new THREE.SphereGeometry(0.078, 10, 8);
   const leftArmPivot = new THREE.Group();
   leftArmPivot.name = 'leftArmPivot';
   leftArmPivot.position.set(-0.25, 0.4, 0.02);
@@ -817,7 +868,7 @@ export function buildColonistMesh(
     const sleepPuffs = new THREE.Group();
     sleepPuffs.name = 'sleepPuffs';
     sleepPuffs.visible = false;
-    sleepPuffs.position.set(0, 1.32, -0.15);
+    sleepPuffs.position.set(0, 1.62, -0.15);
     const p1 = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), mats.sleepBlue);
     p1.position.set(0.05, 0.0, 0);
     const p2 = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), mats.sleepBlue);
@@ -827,6 +878,9 @@ export function buildColonistMesh(
     sleepPuffs.add(p1, p2, p3);
     root.add(sleepPuffs);
   }
+
+  // Colonists are the stars of the island: a touch bigger than life so their faces read
+  root.scale.setScalar(1.3);
 
   enableShadows(root);
   return root;
