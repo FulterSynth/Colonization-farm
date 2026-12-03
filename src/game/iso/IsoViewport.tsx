@@ -38,7 +38,18 @@ import type {
 } from '../types';
 import { cropStageOf, KITCHEN_CHIMNEY, KITCHEN_TABLE, kitchenStatusOf, LOUNGER_LOCAL_X, LOUNGER_LOCAL_Z } from './buildingArt';
 import { drawColonist, drawSleepZs, type ColonistCarry, type ColonistPose, type ColonistTool } from './colonistArt';
-import { bakeCloud, cellDiamond, drawBadge, drawChip, drawGull, drawRing, drawSmokePuff, drawSparkle, type ChipKind } from './fxArt';
+import {
+  bakeCloud,
+  cellDiamond,
+  drawBadge,
+  drawChip,
+  drawGull,
+  drawResourcePlate,
+  drawRing,
+  drawSmokePuff,
+  drawSparkle,
+  type ChipKind,
+} from './fxArt';
 import { HH, HW, isoX, isoY, pickGroundAt, VH } from './iso';
 import { natureTopLift } from './natureArt';
 import type { Sprite } from './paint';
@@ -120,6 +131,14 @@ interface IslandViewportProps {
   onResourceBarsChange?: (bars: ResourceBarProjection[]) => void;
 }
 
+const RESOURCE_NAMES: Partial<Record<EntityKind, string>> = {
+  tree_palm: 'Пальма',
+  tree_oak: 'Дуб',
+  tree_pine: 'Сосна',
+  rock_boulder: 'Камінь',
+  rock_gold: 'Золота брила',
+};
+
 const ZOOM_MIN = 0.55;
 const ZOOM_MAX = 3;
 /** Default zoom while playing: close enough that the farm fills the screen, like the old Flash farms */
@@ -127,6 +146,14 @@ const PLAY_ZOOM = 1.5;
 /** Where the camera looks by default (design px): the middle of the island */
 const HOME_CAM = { x: isoX(0, 0.5), y: isoY(0, 0.5, 0.45) };
 const CAM_BOUNDS = { l: -1300, r: 1300, t: -780, b: 700 };
+
+/**
+ * Building-local offset to a world offset. Buildings only ever face left or right, like in the old
+ * Flash farms: odd rotation steps show the mirror image, so a building never turns its back to you.
+ */
+function localToWorld(lx: number, lz: number, rot: RotationStep | number): [number, number] {
+  return rot % 2 === 1 ? [lz, lx] : [lx, lz];
+}
 
 function entityCenter(gx: number, gz: number, kind: EntityKind, rotation: RotationStep = 0, size?: ResourceSize): [number, number] {
   const { w, d } = getEffectiveFootprint(kind, rotation, size);
@@ -640,8 +667,6 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
     }
 
     // --- Badges, bars ---
-    let lastBadgesSig = '';
-    let lastBarsSig = '';
     let blockedCacheState: unknown = null;
     let blockedCache = new Set<string>();
     function blockedOrders(island: IslandMapState): Set<string> {
@@ -660,64 +685,55 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
 
     const topLiftOf = (ent: MapEntity) => natureTopLift(ent.kind, ent.size ?? 'medium');
 
-    function projectQueueBadges(): void {
-      const cb = callbacksRef.current.onQueueBadgesChange;
-      if (!cb) return;
-      const island = stateRef.current.islands[stateRef.current.activeIsland];
-      const badges: QueueBadgeProjection[] = [];
-      if (phaseRef.current === 'playing') {
-        const blocked = blockedOrders(island);
-        for (const station of island.entities) {
-          if (!isWorkerStation(station.kind) || isUnderConstruction(station)) continue;
-          const role: 'lumberjack' | 'miner' = station.kind === 'lumberjack_hut' ? 'lumberjack' : 'miner';
-          let order = 0;
-          for (const id of getStationQueue(station)) {
-            const ent = island.entities.find((e) => e.id === id);
-            if (!ent) continue;
-            order += 1;
-            const [wx, wz] = entityCenter(ent.gx, ent.gz, ent.kind, ent.rotation ?? 0, ent.size);
-            const p = projectWorldCss(wx, wz, getTerrainHeight(wx, wz) + topLiftOf(ent) * 0.78);
-            badges.push({
-              entityId: ent.id,
-              role,
-              order,
-              active: station.activeTargetId === ent.id,
-              blocked: blocked.has(ent.id),
-              hp: ent.hp,
-              maxHp: ent.maxHp,
-              size: ent.size ?? 'medium',
-              screenX: Math.round(p.x),
-              screenY: Math.round(p.y),
-            });
-          }
-        }
-      }
-      const sig = badges
-        .map((b) => `${b.entityId}:${b.order}:${b.active ? 1 : 0}:${b.blocked ? 1 : 0}:${b.hp}:${b.screenX}:${b.screenY}`)
-        .join('|');
-      if (sig !== lastBadgesSig) {
-        lastBadgesSig = sig;
-        cb(badges);
-      }
+    /**
+     * Plates over trees and rocks: how much is left to gather, whose order it is, and the current hit.
+     * They are painted in the canvas every frame, so they sit still on their object while the camera moves.
+     */
+    interface PlateInfo {
+      id: string;
+      kind: 'tree' | 'rock';
+      name: string;
+      hp: number;
+      maxHp: number;
+      pending: number;
+      progress: number;
+      order: number | null;
+      role: 'lumberjack' | 'miner' | null;
+      auto: boolean;
+      blocked: boolean;
+      hovered: boolean;
+      wx: number;
+      wy: number;
+      wz: number;
     }
+    let plates: PlateInfo[] = [];
+    let htmlOverlaysCleared = false;
 
-    function projectResourceBars(): void {
-      const cb = callbacksRef.current.onResourceBarsChange;
-      if (!cb) return;
+    function collectPlates(): void {
+      if (!htmlOverlaysCleared) {
+        // the HUD used to draw these as HTML; the canvas draws them now
+        callbacksRef.current.onQueueBadgesChange?.([]);
+        callbacksRef.current.onResourceBarsChange?.([]);
+        htmlOverlaysCleared = true;
+      }
       const island = stateRef.current.islands[stateRef.current.activeIsland];
       const queuedIds = new Set<string>();
       const orderNo = new Map<string, number>();
+      const roleOf = new Map<string, 'lumberjack' | 'miner'>();
       const autoIds = new Set<string>();
       const hitProgress = new Map<string, number>();
       const nowMs = Date.now();
       for (const st of island.entities) {
-        if (!isWorkerStation(st.kind)) continue;
+        if (!isWorkerStation(st.kind) || isUnderConstruction(st)) continue;
+        const role: 'lumberjack' | 'miner' = st.kind === 'lumberjack_hut' ? 'lumberjack' : 'miner';
         getStationQueue(st).forEach((id, i) => {
           queuedIds.add(id);
           orderNo.set(id, i + 1);
+          roleOf.set(id, role);
         });
         if (st.activeTargetId) {
           queuedIds.add(st.activeTargetId);
+          roleOf.set(st.activeTargetId, role);
           if (st.activeIsAuto) autoIds.add(st.activeTargetId);
         }
         if (st.activeTargetId && st.harvestStartedAt) {
@@ -725,8 +741,9 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
           hitProgress.set(st.activeTargetId, 1 - left / WORKER_HARVEST_DURATION_MS);
         }
       }
-      const bars: ResourceBarProjection[] = [];
+      const next: PlateInfo[] = [];
       if (phaseRef.current === 'playing') {
+        const blocked = blockedOrders(island);
         for (const ent of island.entities) {
           const isTree = ent.kind.startsWith('tree_');
           if (!isTree && !ent.kind.startsWith('rock_')) continue;
@@ -734,32 +751,26 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
           const pend = queuedIds.has(ent.id) ? ent.hp : 0;
           if (!hovered && pend === 0 && ent.hp >= ent.maxHp) continue;
           const [wx, wz] = entityCenter(ent.gx, ent.gz, ent.kind, ent.rotation ?? 0, ent.size);
-          const p = projectWorldCss(wx, wz, getTerrainHeight(wx, wz) + topLiftOf(ent));
-          bars.push({
-            entityId: ent.id,
+          next.push({
+            id: ent.id,
             kind: isTree ? 'tree' : 'rock',
+            name: RESOURCE_NAMES[ent.kind] ?? '',
             hp: ent.hp,
             maxHp: ent.maxHp,
             pending: pend,
             progress: Math.max(0, Math.min(1, hitProgress.get(ent.id) ?? 0)),
             order: orderNo.get(ent.id) ?? null,
+            role: roleOf.get(ent.id) ?? null,
             auto: autoIds.has(ent.id),
+            blocked: blocked.has(ent.id),
             hovered,
-            screenX: Math.round(p.x),
-            screenY: Math.round(p.y),
+            wx,
+            wy: getTerrainHeight(wx, wz) + topLiftOf(ent),
+            wz,
           });
         }
       }
-      const sig = bars
-        .map(
-          (b) =>
-            `${b.entityId}:${b.hp}:${b.pending}:${b.order ?? 0}:${b.auto ? 1 : 0}:${Math.round(b.progress * 20)}:${b.hovered ? 1 : 0}:${b.screenX}:${b.screenY}`,
-        )
-        .join('|');
-      if (sig !== lastBarsSig) {
-        lastBarsSig = sig;
-        cb(bars);
-      }
+      plates = next;
     }
 
     // --- Sync with the game state ---
@@ -806,7 +817,7 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
           fw: fp.w,
           fd: fp.d,
           depth: cx + cz,
-          mirror: look?.mirror ?? false,
+          mirror: look ? look.mirror : rot % 2 === 1,
           scale: look?.scale ?? 1,
           natural,
           tree: natural && ent.kind.startsWith('tree_'),
@@ -837,16 +848,11 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
       for (const hut of completedHuts) {
         const rot = (hut.rotation ?? 0) as RotationStep;
         const [hx, hz] = entityCenter(hut.gx, hut.gz, hut.kind, rot);
-        const theta = (-rot * Math.PI) / 2;
-        const cosT = Math.round(Math.cos(theta));
-        const sinT = Math.round(Math.sin(theta));
-        const lx = LOUNGER_LOCAL_X;
-        const lz = LOUNGER_LOCAL_Z + 0.36;
-        const loungerX = hx + lx * cosT + lz * sinT;
-        const loungerZ = hz - lx * sinT + lz * cosT;
+        const [ox, oz] = localToWorld(LOUNGER_LOCAL_X, LOUNGER_LOCAL_Z + 0.36, rot);
+        const loungerX = hx + ox;
+        const loungerZ = hz + oz;
         // backrest direction (local -z) on screen
-        const bx = -sinT;
-        const bz = -cosT;
+        const [bx, bz] = localToWorld(0, -1, rot);
         const sdx = (bx - bz) * HW;
         const sdy = (bx + bz) * HH - 0.4 * VH;
         const ang = Math.abs(Math.atan2(sdx, -sdy)) * 0.86;
@@ -951,7 +957,7 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
         const replan = findStrictWalkPath(island, heroX, heroZ, finalWp.x, finalWp.z);
         heroWaypoints = replan.reached ? replan.waypoints : [];
       }
-      projectQueueBadges();
+      collectPlates();
     }
 
     function syncIslandPalette(): void {
@@ -1610,8 +1616,7 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
       badgeAcc += dt;
       if (badgeAcc >= 0.08) {
         badgeAcc = 0;
-        projectQueueBadges();
-        projectResourceBars();
+        collectPlates();
       }
 
       // camera
@@ -1900,21 +1905,20 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
           } else if (ent.kind === 'kitchen') {
             const status = kitchenStatusOf(ent.cookRecipeId, ent.cookStartedAt, nowMs);
             const rot = (ent.rotation ?? 0) as RotationStep;
-            const th = (-rot * Math.PI) / 2;
-            const c = Math.round(Math.cos(th));
-            const s = Math.round(Math.sin(th));
             if (status === 'cooking') {
               const [lx, lz, ly] = KITCHEN_CHIMNEY;
-              const wx = v.cx + lx * c + lz * s;
-              const wz = v.cz - lx * s + lz * c;
+              const [ox, oz] = localToWorld(lx, lz, rot);
+              const wx = v.cx + ox;
+              const wz = v.cz + oz;
               for (let i = 0; i < 3; i += 1) {
                 const u = (elapsed * 0.45 + i / 3) % 1;
                 drawSmokePuff(ctx, isoX(wx, wz) + u * 10, isoY(wx, wz, v.y + ly) - u * 40, 6 + u * 9, 0.9 * (1 - u), i + 1);
               }
             } else if (status === 'ready') {
               const [lx, lz] = KITCHEN_TABLE;
-              const wx = v.cx + lx * c + lz * s;
-              const wz = v.cz - lx * s + lz * c;
+              const [ox, oz] = localToWorld(lx, lz, rot);
+              const wx = v.cx + ox;
+              const wz = v.cz + oz;
               drawBadge(ctx, isoX(wx, wz), isoY(wx, wz, v.y + 2.3), elapsed, '#ffd23a', 1.35);
             }
           } else if (ent.kind === 'plot' && cropStageOf(ent.cropId, ent.plantedAt, nowMs) === 3) {
@@ -1950,8 +1954,21 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
             ctx.setTransform(1, 0, 0, 1, 0, 0);
             drawSpriteAt(tinted, dX(isoX(cx, cz)), dY(isoY(cx, cz, getTerrainHeight(cx, cz))), D, {
               alpha: 0.72 + Math.sin(elapsed * 6) * 0.1,
+              mirror: rot % 2 === 1,
             });
           }
+        }
+      }
+
+      // plates over trees and rocks, in screen pixels so they stay readable at any zoom
+      if (terrain && plates.length > 0) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        const ui = dpr * clamp(0.9 + (camZoom - 1) * 0.12, 0.85, 1.1);
+        for (const pl of plates) {
+          const px = dX(isoX(pl.wx, pl.wz));
+          const py = dY(isoY(pl.wx, pl.wz, pl.wy));
+          if (px < -80 || px > W + 80 || py < -60 || py > H + 80) continue;
+          drawResourcePlate(ctx, px, py, ui, pl);
         }
       }
 

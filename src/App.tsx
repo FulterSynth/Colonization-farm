@@ -250,7 +250,8 @@ export function App() {
         else if (focusedStationId) setFocusedStationId(null);
         else if (selectedWorkerStationId) setSelectedWorkerStationId(null);
       } else if (e.code === 'KeyR' && buildModeKind) {
-        setBuildRotation((r) => ((r + 1) % 4) as RotationStep);
+        // buildings only face left or right, never their back to the player
+        setBuildRotation((r) => (r % 2 === 0 ? 1 : 0) as RotationStep);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -457,7 +458,8 @@ export function App() {
   }, [activeTool]);
 
   const handleRotateBuild = useCallback(() => {
-    setBuildRotation((r) => ((r + 1) % 4) as RotationStep);
+    // buildings only face left or right, never their back to the player
+    setBuildRotation((r) => (r % 2 === 0 ? 1 : 0) as RotationStep);
   }, []);
 
   const handleTileBuildClick = useCallback(

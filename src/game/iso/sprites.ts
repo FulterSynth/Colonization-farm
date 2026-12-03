@@ -76,30 +76,31 @@ export function buildingSpec(
   opts: { stored?: MapEntity['storedItems']; storedKey?: string; crop?: MapEntity['cropId']; stage?: 0 | 1 | 2 | 3; kitchen?: 'idle' | 'cooking' | 'ready'; dish?: MapEntity['cookRecipeId'] } = {},
 ): SpriteSpec {
   switch (kind) {
+    // Buildings are always drawn facing left; facing right is the same picture mirrored when drawn
     case 'plot':
       return {
-        key: `p:${opts.crop ?? '-'}:${opts.stage ?? 0}:${rot % 2}`,
+        key: `p:${opts.crop ?? '-'}:${opts.stage ?? 0}`,
         bounds: buildingBounds(kind, false),
-        draw: (ctx) => drawPlot(ctx, opts.crop, opts.stage ?? 0, (rot % 2) as RotationStep),
+        draw: (ctx) => drawPlot(ctx, opts.crop, opts.stage ?? 0, 0),
       };
     case 'lumberjack_hut':
       return {
-        key: `lj:${rot}:${opts.storedKey ?? ''}`,
+        key: `lj:${opts.storedKey ?? ''}`,
         bounds: buildingBounds(kind, true),
-        draw: (ctx) => drawLumberYard(ctx, rot, opts.stored ?? []),
+        draw: (ctx) => drawLumberYard(ctx, 0, opts.stored ?? []),
       };
     case 'stonecutter_camp':
       return {
-        key: `sc:${rot}:${opts.storedKey ?? ''}`,
+        key: `sc:${opts.storedKey ?? ''}`,
         bounds: buildingBounds(kind, true),
-        draw: (ctx) => drawStoneYard(ctx, rot, opts.stored ?? []),
+        draw: (ctx) => drawStoneYard(ctx, 0, opts.stored ?? []),
       };
     case 'kitchen':
     default:
       return {
-        key: `k:${rot}:${opts.kitchen ?? 'idle'}:${opts.dish ?? ''}`,
+        key: `k:${opts.kitchen ?? 'idle'}:${opts.dish ?? ''}`,
         bounds: buildingBounds('kitchen', true),
-        draw: (ctx) => drawKitchen(ctx, rot, opts.kitchen ?? 'idle', opts.dish),
+        draw: (ctx) => drawKitchen(ctx, 0, opts.kitchen ?? 'idle', opts.dish),
       };
   }
 }
