@@ -14,6 +14,8 @@ import { parseColonyState } from './storage';
 import {
   adminCollectAllStations,
   claimDailyBonus,
+  clearStationQueue,
+  getResourceWorkStatus,
   LEVEL_UP_RUBIES,
   collectCooking,
   getDailyBonusDay,
@@ -130,6 +132,153 @@ test('trees and rocks are worked only by helpers: an order goes to the matching 
   }
   assert.equal(st.islands.home.entities.some((e) => e.id === tree.id), false, 'tree felled');
   assert.equal(st.stats.treesChopped, st0.stats.treesChopped + 1);
+});
+
+/* ---------------------------------------------------- worker queues -- */
+
+type St = ReturnType<typeof createInitialState>;
+const stationOf = (st: St, id: string) => st.islands.home.entities.find((e) => e.id === id)!;
+const reachableTrees = (st: St, stationId: string) => {
+  const station = stationOf(st, stationId);
+  return st.islands.home.entities.filter(
+    (e) => isNaturalTree(e.kind) && !isEntityOnLockedCliff(e) && canWorkerReachEntity(st.islands.home, station, e),
+  );
+};
+
+test('queue A: the first order is #1 and worked right away, even when the helper had picked a tree himself', () => {
+  const t0 = 5_000_000;
+  let st = tickWorkers(createInitialState('Черга'), t0).state;
+  const lj = stationOf(st, 'starter_lumberjack');
+  assert.ok(lj.activeTargetId && lj.activeIsAuto, 'helper picked a tree on his own');
+  assert.deepEqual(lj.workQueue, [], 'his own pick is not an order');
+  const startedAt = lj.harvestStartedAt;
+
+  const order = reachableTrees(st, 'starter_lumberjack').find((e) => e.id !== lj.activeTargetId)!;
+  const res = queueResourceForWorker(st, order.id, t0 + 60_000);
+  assert.match(res.toast ?? '', /#1 у черзі/);
+  st = res.state;
+  const after = stationOf(st, 'starter_lumberjack');
+  assert.equal(after.activeTargetId, order.id, 'switched to the order');
+  assert.equal(after.activeIsAuto, false);
+  assert.equal(after.harvestStartedAt, startedAt, 'the minute already worked is not lost');
+  assert.deepEqual(getResourceWorkStatus(st.islands.home, order.id), {
+    stationId: 'starter_lumberjack',
+    order: 1,
+    active: true,
+    auto: false,
+  });
+});
+
+test('queue B: clicking the tree the helper works on makes it order #1; clicking again cancels and he leaves it', () => {
+  const t0 = 6_000_000;
+  let st = tickWorkers(createInitialState('Черга'), t0).state;
+  const autoId = stationOf(st, 'starter_lumberjack').activeTargetId!;
+  const startedAt = stationOf(st, 'starter_lumberjack').harvestStartedAt;
+
+  const first = queueResourceForWorker(st, autoId, t0 + 1000);
+  assert.match(first.toast ?? '', /#1 у черзі/);
+  st = first.state;
+  assert.deepEqual(stationOf(st, 'starter_lumberjack').workQueue, [autoId]);
+  assert.equal(stationOf(st, 'starter_lumberjack').harvestStartedAt, startedAt);
+
+  const second = queueResourceForWorker(st, autoId, t0 + 2000);
+  assert.match(second.toast ?? '', /скасовано/);
+  st = second.state;
+  const lj = stationOf(st, 'starter_lumberjack');
+  assert.notEqual(lj.activeTargetId, autoId, 'he does not pick the cancelled tree again');
+  assert.ok(lj.autoSkip?.includes(autoId));
+  assert.equal(lj.harvestStartedAt, startedAt, 'timer keeps running');
+});
+
+test('queue C: clearing orders does not restart the hit timer', () => {
+  const t0 = 7_000_000;
+  let st = tickWorkers(createInitialState('Черга'), t0).state;
+  const startedAt = stationOf(st, 'starter_lumberjack').harvestStartedAt;
+  const [a, b] = reachableTrees(st, 'starter_lumberjack');
+  st = queueResourceForWorker(st, a.id, t0).state;
+  st = queueResourceForWorker(st, b.id, t0).state;
+  const cleared = clearStationQueue(st, 'starter_lumberjack', t0 + 5000);
+  assert.equal(cleared.changed, true);
+  const lj = stationOf(cleared.state, 'starter_lumberjack');
+  assert.deepEqual(lj.workQueue, []);
+  assert.ok(lj.activeTargetId, 'goes back to work on his own');
+  assert.equal(lj.harvestStartedAt, startedAt);
+});
+
+test('queue D: an order that cannot be reached is skipped, the helper works the next one', () => {
+  const t0 = 8_000_000;
+  let st = createInitialState('Черга');
+  const trees = reachableTrees(st, 'starter_lumberjack');
+  const a = trees[0];
+  const b = trees.find((e) => Math.hypot(e.gx - a.gx, e.gz - a.gz) > 6)!;
+  st = queueResourceForWorker(st, a.id, t0).state;
+  st = queueResourceForWorker(st, b.id, t0).state;
+  // Wall the first order in with fences on every free side
+  const island = st.islands.home;
+  const fp = getEffectiveFootprint(a.kind, a.rotation ?? 0, a.size);
+  for (let x = a.gx - 1; x <= a.gx + fp.w; x += 1) {
+    for (let z = a.gz - 1; z <= a.gz + fp.d; z += 1) {
+      const inside = x >= a.gx && x < a.gx + fp.w && z >= a.gz && z < a.gz + fp.d;
+      if (!inside) {
+        island.entities.push({ id: `wall_${x}_${z}`, kind: 'rock_boulder', size: 'small', gx: x, gz: z, hp: 1, maxHp: 1 });
+      }
+    }
+  }
+  st = tickWorkers(st, t0 + 1000).state;
+  const lj = stationOf(st, 'starter_lumberjack');
+  assert.deepEqual(lj.workQueue, [a.id, b.id], 'the blocked order stays in the queue');
+  assert.equal(lj.activeTargetId, b.id);
+});
+
+test('queue E: two lumberjacks never work the same tree, orders go to the one that is not resting', () => {
+  const t0 = 9_000_000;
+  let st = createInitialState('Дві станції');
+  const lj1 = stationOf(st, 'starter_lumberjack');
+  st.islands.home.entities.push({ ...lj1, id: 'lj_two', gx: lj1.gx, gz: lj1.gz + 4, workQueue: [], storedItems: [] });
+  st = tickWorkers(st, t0).state;
+  const a = stationOf(st, 'starter_lumberjack');
+  const b = stationOf(st, 'lj_two');
+  assert.ok(a.activeTargetId && b.activeTargetId);
+  assert.notEqual(a.activeTargetId, b.activeTargetId);
+
+  // First yard full → a new order goes to the second one
+  stationOf(st, 'starter_lumberjack').storedItems = Array.from({ length: STATION_MAX_CAPACITY }, () => ({ res: 'wood' as const }));
+  const free = reachableTrees(st, 'lj_two').find(
+    (e) => e.id !== a.activeTargetId && e.id !== b.activeTargetId && canWorkerReachEntity(st.islands.home, stationOf(st, 'starter_lumberjack'), e),
+  )!;
+  const res = queueResourceForWorker(st, free.id, t0 + 1000);
+  assert.equal(res.changed, true);
+  assert.ok(stationOf(res.state, 'lj_two').workQueue!.includes(free.id));
+});
+
+test('queue F: a full yard keeps orders and goes back to work after collecting', () => {
+  const t0 = 10_000_000;
+  let st = createInitialState('Повна');
+  stationOf(st, 'starter_lumberjack').storedItems = Array.from({ length: STATION_MAX_CAPACITY }, () => ({ res: 'wood' as const }));
+  const [a] = reachableTrees(st, 'starter_lumberjack');
+  const ordered = queueResourceForWorker(st, a.id, t0);
+  assert.equal(ordered.changed, true);
+  assert.match(ordered.toast ?? '', /повні/);
+  st = ordered.state;
+  assert.equal(stationOf(st, 'starter_lumberjack').activeTargetId, null, 'resting');
+  st = collectStationStorage(st, 'starter_lumberjack', t0 + 1000).state;
+  const lj = stationOf(st, 'starter_lumberjack');
+  assert.equal(lj.activeTargetId, a.id);
+  assert.equal(lj.harvestStartedAt, t0 + 1000);
+});
+
+test('queue: offline catch-up fells an ordered tree and moves on to the next without idling', () => {
+  const t0 = 11_000_000;
+  let st = createInitialState('Офлайн');
+  const small = reachableTrees(st, 'starter_lumberjack').filter((e) => e.size === 'small');
+  assert.ok(small.length >= 2);
+  st = queueResourceForWorker(st, small[0].id, t0).state;
+  st = queueResourceForWorker(st, small[1].id, t0).state;
+  st = tickWorkers(st, t0 + WORKER_HARVEST_DURATION_MS * 2 + 10).state;
+  const lj = stationOf(st, 'starter_lumberjack');
+  assert.equal(getStationStoredItems(lj).length, 2, 'two hits done while away');
+  assert.equal(st.islands.home.entities.some((e) => e.id === small[0].id || e.id === small[1].id), false);
+  assert.equal(lj.harvestStartedAt, t0 + WORKER_HARVEST_DURATION_MS * 2, 'third hit started when the second ended');
 });
 
 test('every wild tree and rock below the cliff can be reached by its helper', () => {
@@ -492,7 +641,7 @@ test('workers cannot queue or harvest trees/rocks they cannot physically reach u
   // Attempting to queue boxed_tree MUST be rejected!
   const blockedQueue = queueResourceForWorker(st, 'boxed_tree', 1_000_000, 'starter_lumberjack');
   assert.equal(blockedQueue.changed, false);
-  assert.ok(blockedQueue.toast?.includes('не може дійти'));
+  assert.ok(blockedQueue.toast?.includes('не дійде'));
 
   // Strict walk path to enclosed tile (0, 2) must also fail rather than clipping through rocks!
   const strictWalk = findStrictWalkPath(island, -8, 3, 0, 2);

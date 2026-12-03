@@ -7,7 +7,7 @@ import type { ColonyState, CropId, EntityKind, FoodId, StationStoredItem } from 
 /** Pre-accounts save (one per browser). Adopted by the first account registered in this browser. */
 export const LEGACY_STORAGE_KEY = 'ostriv_kolonistiv_vizor_v9';
 const SAVE_PREFIX = 'ostriv_kolonistiv_save_';
-const SAVE_VERSION = 13;
+const SAVE_VERSION = 14;
 
 /** Every account keeps its own island; the active slot is chosen after login. */
 let activeSaveKey: string | null = null;
@@ -53,7 +53,7 @@ function num(v: unknown, fallback: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
 }
 
-/** Parses and repairs a saved game. Accepts saves from versions 8–13. */
+/** Parses and repairs a saved game. Accepts saves from versions 8–14. */
 export function parseColonyState(raw: string | null): ColonyState | null {
   try {
     if (!raw) return null;
@@ -180,6 +180,18 @@ export function parseColonyState(raw: string | null): ColonyState | null {
     } else if (parsed.version < 13) {
       // v13: only helpers work trees and rocks, so none may be boxed in by its neighbours
       state.islands.home = { ...state.islands.home, entities: openHomeTrails(state.islands.home.entities) };
+    }
+
+    // v14: a station's queue holds only the player's orders; a target outside it was picked by the helper
+    if (parsed.version < 14) {
+      for (const isl of Object.values(state.islands)) {
+        for (const e of isl.entities) {
+          if (!isWorkerStation(e.kind)) continue;
+          const q = Array.isArray(e.workQueue) ? [...new Set(e.workQueue)] : [];
+          e.workQueue = q;
+          e.activeIsAuto = Boolean(e.activeTargetId) && !q.includes(e.activeTargetId as string);
+        }
+      }
     }
 
     // Energy was removed from the game: drop the leftover fields from older saves

@@ -239,13 +239,16 @@ export function GameHud({
           className="fixed -translate-x-1/2 -translate-y-1/2 flex flex-col items-center pointer-events-none"
         >
           <div
-            className={`px-2 py-0.5 rounded-full text-[11px] font-black leading-none border-2 shadow-[0_3px_8px_rgba(0,0,0,0.65)] ${
-              b.role === 'lumberjack'
-                ? 'bg-gradient-to-b from-[#ffdf59] to-[#d48b13] border-[#3d2105] text-[#291403]'
-                : 'bg-gradient-to-b from-[#78ecff] to-[#1e8bb5] border-[#0a2f42] text-[#05202e]'
-            }`}
+            title={b.blocked ? 'Робітник не може сюди дійти' : undefined}
+            className={`px-2 py-0.5 rounded-full text-[12px] font-black leading-none border-2 shadow-[0_3px_8px_rgba(0,0,0,0.65)] ${
+              b.blocked
+                ? 'bg-gradient-to-b from-[#d9d4cc] to-[#9b948a] border-[#3a3530] text-[#2a2622]'
+                : b.role === 'lumberjack'
+                  ? 'bg-gradient-to-b from-[#ffdf59] to-[#d48b13] border-[#3d2105] text-[#291403]'
+                  : 'bg-gradient-to-b from-[#78ecff] to-[#1e8bb5] border-[#0a2f42] text-[#05202e]'
+            } ${b.active ? 'scale-110' : ''}`}
           >
-            #{b.order} · {b.hp}/{b.maxHp}
+            {b.blocked ? '⛔ ' : ''}#{b.order}
           </div>
         </div>
       ))}
@@ -263,11 +266,17 @@ export function GameHud({
             style={{ left: b.screenX, top: b.screenY }}
             className="fixed -translate-x-1/2 -translate-y-full flex flex-col items-center gap-1 pointer-events-none"
           >
-            {b.hovered && b.pending === 0 && name && (
+            {b.hovered && name && (
               <span className="toon-text-xs text-[11px] sm:text-xs leading-none whitespace-nowrap text-center">
                 {name}
                 <span className="block text-[10px] sm:text-[11px] opacity-90 mt-0.5">
-                  {b.kind === 'tree' ? 'Доручити лісорубу' : 'Доручити каменяру'}
+                  {b.order !== null
+                    ? `#${b.order} у черзі · клік: скасувати`
+                    : b.auto
+                      ? `${b.kind === 'tree' ? 'Рубає лісоруб' : 'Б\'є каменяр'} · клік: зробити першим`
+                      : b.kind === 'tree'
+                        ? 'Доручити лісорубу'
+                        : 'Доручити каменяру'}
                 </span>
               </span>
             )}
@@ -631,7 +640,8 @@ export function GameHud({
                   <span className="font-black text-[#3a1f09]">
                     {focusedStation.kind === 'lumberjack_hut' ? 'дерев' : 'каменів'}
                   </span>
-                  . Клацніть потрібне, щоб додати в чергу.
+                  , коли немає замовлень. Клацніть дерево чи камінь — і воно стане наступним у
+                  черзі (#1, #2…); ще клік — скасувати.
                 </div>
               )}
 
@@ -659,7 +669,7 @@ export function GameHud({
             {/* Queue Footer Row */}
             <div className="mt-2 pt-2 border-t border-[#d4b681] flex items-center justify-between gap-2 text-[11px] font-bold text-[#6e4a22]">
               <span>
-                У черзі: <strong className="text-[#3b210d]">{focusedQueue.length}</strong> · 1{' '}
+                Замовлень: <strong className="text-[#3b210d]">{focusedQueue.length}</strong> · 1{' '}
                 {focusedStation.kind === 'lumberjack_hut' ? 'колода' : 'камінь'} = {workerMinutes} хв
               </span>
               {focusedQueue.length > 0 && (
@@ -669,7 +679,7 @@ export function GameHud({
                   className="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#e6cea0] hover:bg-[#dbb97f] border border-[#b89254] text-[#5c3210] font-extrabold cursor-pointer"
                 >
                   <Trash2 className="w-3 h-3" />
-                  Очистити
+                  Скасувати всі
                 </button>
               )}
             </div>
@@ -736,10 +746,21 @@ export function GameHud({
               </div>
             ) : (
               <p className="mt-1.5 text-xs font-bold text-[#6e4a22]">
-                {selectedWorkerStation.kind === 'lumberjack_hut'
-                  ? 'Поруч немає дерев, тож лісоруб відпочиває.'
-                  : 'Поруч немає каменів, тож каменяр відпочиває.'}
+                {getStationQueue(selectedWorkerStation).length > 0
+                  ? 'Не може дійти до жодного замовлення — шлях закрито. Перемістіть будівлі.'
+                  : selectedWorkerStation.kind === 'lumberjack_hut'
+                    ? 'Немає дерев, до яких можна дійти — лісоруб чекає.'
+                    : 'Немає каменів, до яких можна дійти — каменяр чекає.'}
               </p>
+            )}
+            {!workerFull && workerStoredCount > 0 && (
+              <button
+                type="button"
+                onClick={() => onCollectStation(selectedWorkerStation.id)}
+                className="jelly jelly-green w-full mt-2 py-1.5 text-sm"
+              >
+                Зібрати ({workerStoredCount}/{STATION_MAX_CAPACITY})
+              </button>
             )}
           </div>
         </div>

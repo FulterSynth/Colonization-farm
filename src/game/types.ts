@@ -58,6 +58,10 @@ export interface MapEntity {
   workQueue?: string[];
   activeTargetId?: string | null;
   harvestStartedAt?: number | null;
+  /** True when the current target was picked by the helper himself (not ordered by the player) */
+  activeIsAuto?: boolean;
+  /** Trees / rocks the player cancelled: the helper will not pick them on his own */
+  autoSkip?: string[];
   lastWorkAt?: number;
   /** Up to 9 items stacked in 3 piles of 3 on the dirt work yard; at 9/9 worker rests on lounger! */
   storedItems?: StationStoredItem[];

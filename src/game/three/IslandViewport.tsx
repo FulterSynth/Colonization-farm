@@ -30,6 +30,7 @@ import {
   TILE_SIZE,
 } from '../terrain';
 import {
+  canWorkerReachEntity,
   buildCollisionGrid,
   findEntityApproachPoint,
   findFootprintApproachPoint,
@@ -45,6 +46,7 @@ import type {
   EntityKind,
   GameFeedbackEvent,
   HeroQueuedTask,
+  IslandMapState,
   ResourceSize,
   RotationStep,
 } from '../types';
@@ -73,6 +75,10 @@ export interface QueueBadgeProjection {
   entityId: string;
   role: 'lumberjack' | 'miner';
   order: number;
+  /** the helper is working on it right now */
+  active: boolean;
+  /** the helper cannot walk there (walled in) — it waits in the queue */
+  blocked: boolean;
   hp: number;
   maxHp: number;
   size: ResourceSize;
@@ -90,6 +96,10 @@ export interface ResourceBarProjection {
   pending: number;
   /** 0..1 progress of the helper's current hit on it, 0 if none */
   progress: number;
+  /** the player's order number for it, if ordered */
+  order: number | null;
+  /** a helper works on it right now on his own (not ordered) */
+  auto: boolean;
   hovered: boolean;
   screenX: number;
   screenY: number;
@@ -1134,6 +1144,9 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
         hitStep: number;
         walkPhase: number;
         lastSeenWorkAt: number;
+        /** target he could not find a path to, and when to try again (no path search every frame) */
+        failedTargetId?: string | null;
+        retryAt?: number;
       }
       const workersGroup = new THREE.Group();
       scene.add(workersGroup);
@@ -1209,6 +1222,16 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
         const activeId = station?.activeTargetId ?? null;
         const chosenEnt = activeId ? island.entities.find((e) => e.id === activeId) ?? null : null;
 
+        // Couldn't find a way there a moment ago: wait a second before searching again
+        if (
+          chosenEnt &&
+          w.state === 'idle' &&
+          w.failedTargetId === chosenEnt.id &&
+          performance.now() < (w.retryAt ?? 0)
+        ) {
+          return;
+        }
+
         if (chosenEnt && !isEntityOnLockedCliff(chosenEnt)) {
           const strict = findStrictEntityPath(
             island,
@@ -1233,8 +1256,11 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
             w.state = 'walk_to_target';
             w.timer = 0;
             w.hitStep = 0;
+            w.failedTargetId = null;
             return;
           }
+          w.failedTargetId = chosenEnt.id;
+          w.retryAt = performance.now() + 1000;
         }
 
         w.targetEntityId = null;
@@ -1555,56 +1581,64 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
       let hitstopTimer = 0;
       let lastBadgesSig = '';
 
+      // Which orders can't be reached is worked out once per game state, not every frame
+      let blockedCacheState: unknown = null;
+      let blockedCache = new Set<string>();
+      function blockedOrders(island: IslandMapState): Set<string> {
+        if (blockedCacheState === stateRef.current) return blockedCache;
+        blockedCacheState = stateRef.current;
+        blockedCache = new Set();
+        for (const s of island.entities) {
+          if (!isWorkerStation(s.kind) || isUnderConstruction(s)) continue;
+          for (const id of getStationQueue(s)) {
+            const ent = island.entities.find((e) => e.id === id);
+            if (ent && !canWorkerReachEntity(island, s, ent)) blockedCache.add(id);
+          }
+        }
+        return blockedCache;
+      }
+
+      /** Order numbers (#1, #2, ...) over every tree / rock the player ordered */
       function projectQueueBadges(): void {
         const cb = callbacksRef.current.onQueueBadgesChange;
         if (!cb) return;
-        const focusedId = focusedStationRef.current;
         const st = stateRef.current;
         const island = st.islands[st.activeIsland];
-        const focusedStation = focusedId
-          ? island.entities.find(
-              (e) => e.id === focusedId && isWorkerStation(e.kind) && !isUnderConstruction(e),
-            )
-          : null;
-        const queueIds = focusedStation ? getStationQueue(focusedStation) : [];
-
-        // Queue badges ONLY appear when the player clicks a specific worker's workplace!
-        if (phaseRef.current !== 'playing' || !focusedStation || queueIds.length === 0) {
-          if (lastBadgesSig !== '') {
-            lastBadgesSig = '';
-            cb([]);
-          }
-          return;
-        }
         const rect = renderer.domElement.getBoundingClientRect();
-        if (rect.width <= 0 || rect.height <= 0) return;
-
-        const role: 'lumberjack' | 'miner' =
-          focusedStation.kind === 'lumberjack_hut' ? 'lumberjack' : 'miner';
         const badges: QueueBadgeProjection[] = [];
-        queueIds.forEach((id, idx) => {
-          const ent = island.entities.find((e) => e.id === id);
-          if (!ent) return;
-          const [wx, wz] = entityWorldCenter(ent.gx, ent.gz, ent.kind, ent.rotation ?? 0, ent.size);
-          const hOffset = ent.size === 'small' ? 1.55 : ent.size === 'large' ? 3.1 : 2.35;
-          _vec3.set(wx, getTerrainHeight(wx, wz) + hOffset, wz);
-          _vec3.project(camera);
-          if (_vec3.z >= -1 && _vec3.z <= 1) {
-            badges.push({
-              entityId: ent.id,
-              role,
-              order: idx + 1,
-              hp: ent.hp,
-              maxHp: ent.maxHp,
-              size: ent.size ?? 'medium',
-              screenX: Math.round(((_vec3.x + 1) / 2) * rect.width),
-              screenY: Math.round(((-_vec3.y + 1) / 2) * rect.height),
-            });
+        if (phaseRef.current === 'playing' && rect.width > 0 && rect.height > 0) {
+          const blocked = blockedOrders(island);
+          for (const station of island.entities) {
+            if (!isWorkerStation(station.kind) || isUnderConstruction(station)) continue;
+            const role: 'lumberjack' | 'miner' = station.kind === 'lumberjack_hut' ? 'lumberjack' : 'miner';
+            let order = 0;
+            for (const id of getStationQueue(station)) {
+              const ent = island.entities.find((e) => e.id === id);
+              if (!ent) continue;
+              order += 1;
+              const [wx, wz] = entityWorldCenter(ent.gx, ent.gz, ent.kind, ent.rotation ?? 0, ent.size);
+              const hOffset = ent.size === 'small' ? 1.55 : ent.size === 'large' ? 3.1 : 2.35;
+              _vec3.set(wx, getTerrainHeight(wx, wz) + hOffset, wz);
+              _vec3.project(camera);
+              if (_vec3.z < -1 || _vec3.z > 1) continue;
+              badges.push({
+                entityId: ent.id,
+                role,
+                order,
+                active: station.activeTargetId === ent.id,
+                blocked: blocked.has(ent.id),
+                hp: ent.hp,
+                maxHp: ent.maxHp,
+                size: ent.size ?? 'medium',
+                screenX: Math.round(((_vec3.x + 1) / 2) * rect.width),
+                screenY: Math.round(((-_vec3.y + 1) / 2) * rect.height),
+              });
+            }
           }
-        });
+        }
 
         const sig = badges
-          .map((b) => `${b.entityId}:${b.order}:${b.hp}:${b.screenX}:${b.screenY}`)
+          .map((b) => `${b.entityId}:${b.order}:${b.active ? 1 : 0}:${b.blocked ? 1 : 0}:${b.hp}:${b.screenX}:${b.screenY}`)
           .join('|');
         if (sig !== lastBadgesSig) {
           lastBadgesSig = sig;
@@ -1621,11 +1655,20 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
         const island = st.islands[st.activeIsland];
         // Trees / rocks ordered to a helper, and how far the helper's current hit has got
         const queuedIds = new Set<string>();
+        const orderNo = new Map<string, number>();
+        const autoIds = new Set<string>();
         const hitProgress = new Map<string, number>();
         const nowMs = Date.now();
         for (const st of island.entities) {
           if (!isWorkerStation(st.kind)) continue;
-          for (const id of getStationQueue(st)) queuedIds.add(id);
+          getStationQueue(st).forEach((id, i) => {
+            queuedIds.add(id);
+            orderNo.set(id, i + 1);
+          });
+          if (st.activeTargetId) {
+            queuedIds.add(st.activeTargetId);
+            if (st.activeIsAuto) autoIds.add(st.activeTargetId);
+          }
           if (st.activeTargetId && st.harvestStartedAt) {
             const left = getWorkerRemainingMs(st, nowMs);
             hitProgress.set(st.activeTargetId, 1 - left / WORKER_HARVEST_DURATION_MS);
@@ -1663,6 +1706,8 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
               maxHp: ent.maxHp,
               pending: p,
               progress: Math.max(0, Math.min(1, hitProgress.get(ent.id) ?? 0)),
+              order: orderNo.get(ent.id) ?? null,
+              auto: autoIds.has(ent.id),
               hovered,
               screenX: Math.round(((_vec3.x + 1) / 2) * rect.width),
               screenY: Math.round(((-_vec3.y + 1) / 2) * rect.height),
@@ -1670,7 +1715,7 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
           }
         }
         const sig = bars
-          .map((b) => `${b.entityId}:${b.hp}:${b.pending}:${Math.round(b.progress * 20)}:${b.hovered ? 1 : 0}:${b.screenX}:${b.screenY}`)
+          .map((b) => `${b.entityId}:${b.hp}:${b.pending}:${b.order ?? 0}:${b.auto ? 1 : 0}:${Math.round(b.progress * 20)}:${b.hovered ? 1 : 0}:${b.screenX}:${b.screenY}`)
           .join('|');
         if (sig !== lastBarsSig) {
           lastBarsSig = sig;
@@ -2254,8 +2299,9 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
         updatePointer(e.clientX, e.clientY);
         raycaster.setFromCamera(pointer, camera);
 
-        // Object hover: glow + contextual cursor (axe over trees, pickaxe over rocks, sickle over ripe wheat)
-        if (!buildModeRef.current && !blockGroundRef.current) {
+        // Object hover: glow + contextual cursor (order flag over trees / rocks, sickle over ripe wheat).
+        // With a worker yard open the player is picking trees, so hover stays on.
+        if (!buildModeRef.current && (!blockGroundRef.current || focusedStationRef.current)) {
           const target = pickTargetAtClient(e.clientX, e.clientY, e.pointerType);
           raycaster.setFromCamera(pointer, camera);
           let hoverKind = '';

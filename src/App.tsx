@@ -463,7 +463,15 @@ export function App() {
             (focusedStation.kind === 'lumberjack_hut' && isNaturalTree(ent.kind)) ||
             (focusedStation.kind === 'stonecutter_camp' && isNaturalRock(ent.kind));
           if (matches) {
-            applyEngineResult(queueResourceForWorker(cur, ent.id, Date.now(), focusedStation.id));
+            const res = queueResourceForWorker(cur, ent.id, Date.now(), focusedStation.id);
+            applyEngineResult(res);
+            colonyAudio.play(res.changed ? 'order' : 'error');
+          } else {
+            showToast(
+              isNaturalTree(ent.kind)
+                ? 'Це робота для лісоруба — закрийте вікно каменяра або клацніть дерево без нього.'
+                : 'Це робота для каменяра — закрийте вікно лісоруба або клацніть камінь без нього.',
+            );
           }
         }
         return;

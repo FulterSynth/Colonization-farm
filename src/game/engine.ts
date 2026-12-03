@@ -573,83 +573,167 @@ export function isCropReady(entity: MapEntity, now = Date.now()): boolean {
   return entity.kind === 'plot' && Boolean(entity.cropId) && getCropProgress(entity, now) >= 1;
 }
 
-/**
- * Ensures a worker station's activeTargetId & harvestStartedAt are in sync with its queue and pile capacity.
- * If 3/3 piles (9/9) are full, the worker pauses on the beach lounger (`harvestStartedAt = null`)!
- */
-/** Nearest reachable tree (lumberjack) or rock (stonecutter) for a helper with no orders */
+/* ------------------------------------------------------------ helpers -- *
+ * A worker station keeps two things apart:
+ * - `workQueue`: ONLY the player's orders, in order (#1, #2, ...)
+ * - `activeTargetId`: what the helper works on right now — the first reachable order, or,
+ *   when there is none, a tree / rock he picked himself (`activeIsAuto`).
+ * The hit timer (`harvestStartedAt`) belongs to the helper, not to the tree: switching targets
+ * never throws away the minutes he has already worked.
+ * ------------------------------------------------------------------------ */
+
+const AUTO_SEARCH_CANDIDATES = 24;
+const AUTO_SEARCH_RETRY_MS = 10_000;
+const AUTO_SKIP_MAX = 40;
+
+/** Not saved: when a station found nothing to pick, don't search again for a few seconds */
+const autoSearchPause = new Map<string, { at: number; until: number }>();
+
+function isAutoSearchPaused(station: MapEntity, now: number): boolean {
+  const p = autoSearchPause.get(station.id);
+  return Boolean(p && p.at <= now && now < p.until);
+}
+
+function stationWantsEntity(station: MapEntity, ent: MapEntity): boolean {
+  return station.kind === 'lumberjack_hut' ? isNaturalTree(ent.kind) : isNaturalRock(ent.kind);
+}
+
+/** Trees / rocks other stations are working on or have orders for */
+function claimedByOthers(island: IslandMapState, station: MapEntity): Set<string> {
+  const ids = new Set<string>();
+  for (const s of island.entities) {
+    if (s === station || !isWorkerStation(s.kind)) continue;
+    if (s.activeTargetId) ids.add(s.activeTargetId);
+    for (const id of getStationQueue(s)) ids.add(id);
+  }
+  return ids;
+}
+
+/** Nearest reachable, unclaimed tree (lumberjack) or rock (stonecutter) for a helper with no orders */
 function pickNearestResourceForStation(station: MapEntity, island: IslandMapState): string | null {
-  const wantsTrees = station.kind === 'lumberjack_hut';
   const cx = station.gx + 1;
   const cz = station.gz + 1;
+  const claimed = claimedByOthers(island, station);
+  const skip = new Set(station.autoSkip ?? []);
   const candidates = island.entities
     .filter(
       (e) =>
-        (wantsTrees ? isNaturalTree(e.kind) : isNaturalRock(e.kind)) && !isEntityOnLockedCliff(e),
+        stationWantsEntity(station, e) &&
+        !isEntityOnLockedCliff(e) &&
+        !claimed.has(e.id) &&
+        !skip.has(e.id),
     )
     .map((e) => ({ e, d: (e.gx - cx) ** 2 + (e.gz - cz) ** 2 }))
     .sort((a, b) => a.d - b.d)
-    .slice(0, 8);
+    .slice(0, AUTO_SEARCH_CANDIDATES);
   for (const { e } of candidates) {
     if (canWorkerReachEntity(island, station, e)) return e.id;
   }
   return null;
 }
 
+/** Point the helper at a target; the hit already in progress keeps running */
+function setStationTarget(station: MapEntity, id: string, auto: boolean, now: number): void {
+  station.activeTargetId = id;
+  station.activeIsAuto = auto;
+  if (!station.harvestStartedAt) station.harvestStartedAt = now;
+}
+
+function clearStationTarget(station: MapEntity): void {
+  station.activeTargetId = null;
+  station.activeIsAuto = false;
+  station.harvestStartedAt = null;
+}
+
+/**
+ * Brings a worker station's target in line with its orders and pile capacity.
+ * Full piles (9/9): the helper rests on the lounger, orders are kept for later.
+ */
 function ensureStationActiveTarget(
   station: MapEntity,
   island: IslandMapState,
   now: number,
 ): void {
-  const wantsTrees = station.kind === 'lumberjack_hut';
-  const validQueue = getStationQueue(station).filter((id) => {
+  // Drop felled / foreign / locked / duplicate orders
+  const seen = new Set<string>();
+  station.workQueue = getStationQueue(station).filter((id) => {
+    if (seen.has(id)) return false;
+    seen.add(id);
     const ent = island.entities.find((e) => e.id === id);
-    if (!ent || isEntityOnLockedCliff(ent)) return false;
-    return wantsTrees ? isNaturalTree(ent.kind) : isNaturalRock(ent.kind);
+    return Boolean(ent && !isEntityOnLockedCliff(ent) && stationWantsEntity(station, ent));
   });
-  station.workQueue = validQueue;
+  if (station.autoSkip) {
+    station.autoSkip = station.autoSkip.filter((id) => island.entities.some((e) => e.id === id));
+  }
 
   if (isStationFull(station)) {
-    station.activeTargetId = null;
-    station.harvestStartedAt = null;
+    clearStationTarget(station);
     return;
   }
 
-  if (validQueue.length === 0) {
-    // No manual orders: the helper picks the nearest reachable tree / rock on his own
-    const autoId = pickNearestResourceForStation(station, island);
-    if (!autoId) {
-      station.activeTargetId = null;
-      station.harvestStartedAt = null;
+  // 1. The first order the helper can walk to
+  const ordered = station.workQueue.find((id) => {
+    const ent = island.entities.find((e) => e.id === id)!;
+    return canWorkerReachEntity(island, station, ent);
+  });
+  if (ordered) {
+    setStationTarget(station, ordered, false, now);
+    return;
+  }
+
+  // 2. Keep working on the tree he picked himself, if it is still fine
+  if (station.activeTargetId && station.activeIsAuto) {
+    const cur = island.entities.find((e) => e.id === station.activeTargetId);
+    const skip = station.autoSkip ?? [];
+    if (
+      cur &&
+      stationWantsEntity(station, cur) &&
+      !skip.includes(cur.id) &&
+      !claimedByOthers(island, station).has(cur.id) &&
+      canWorkerReachEntity(island, station, cur)
+    ) {
       return;
     }
-    validQueue.push(autoId);
-    station.workQueue = validQueue;
   }
 
-  // Pick the first REACHABLE target in the queue (workers NEVER harvest trees/rocks they cannot walk to!)
-  const reachableId =
-    validQueue.find((id) => {
-      const ent = island.entities.find((e) => e.id === id);
-      return ent ? canWorkerReachEntity(island, station, ent) : false;
-    }) ?? null;
-
-  if (!reachableId) {
-    station.activeTargetId = null;
-    station.harvestStartedAt = null;
+  // 3. Pick the nearest free one himself
+  if (isAutoSearchPaused(station, now)) {
+    if (!station.activeIsAuto || !station.activeTargetId) clearStationTarget(station);
     return;
   }
-
-  if (station.activeTargetId !== reachableId || !station.harvestStartedAt) {
-    station.activeTargetId = reachableId;
-    station.harvestStartedAt = now;
+  const autoId = pickNearestResourceForStation(station, island);
+  if (!autoId) {
+    clearStationTarget(station);
+    autoSearchPause.set(station.id, { at: now, until: now + AUTO_SEARCH_RETRY_MS });
+    return;
   }
+  autoSearchPause.delete(station.id);
+  setStationTarget(station, autoId, true, now);
+}
+
+/** Is any worker station on the island ordered to (or working on) this tree / rock? */
+export function getResourceWorkStatus(
+  island: IslandMapState,
+  entityId: string,
+): { stationId: string; order: number | null; active: boolean; auto: boolean } | null {
+  for (const s of island.entities) {
+    if (!isWorkerStation(s.kind)) continue;
+    const idx = getStationQueue(s).indexOf(entityId);
+    const active = s.activeTargetId === entityId;
+    if (idx !== -1 || active) {
+      return { stationId: s.id, order: idx === -1 ? null : idx + 1, active, auto: active && Boolean(s.activeIsAuto) };
+    }
+  }
+  return null;
 }
 
 /**
- * Assign or toggle a tree/rock into the specialized worker station's harvest queue.
- * - Trees -> Lumberjack Station (`lumberjack_hut`)
- * - Rocks -> Stonecutter Station (`stonecutter_camp`)
+ * The player clicks a tree / rock:
+ * - already ordered → the order is cancelled (and the helper won't pick it on his own);
+ * - a helper is already working on it on his own → it becomes that helper's order #1;
+ * - otherwise it is ordered to the best matching station (the open one, then one that isn't
+ *   resting, then the shortest queue, then the nearest). A helper busy with a tree he picked
+ *   himself switches to the order straight away, without losing his progress.
  */
 export function queueResourceForWorker(
   prevState: ColonyState,
@@ -672,96 +756,98 @@ export function queueResourceForWorker(
     };
   }
 
-  const neededStationKind: EntityKind = isNaturalTree(target.kind)
-    ? 'lumberjack_hut'
-    : 'stonecutter_camp';
-  const stations = island.entities.filter(
-    (e) => e.kind === neededStationKind && !isUnderConstruction(e),
-  );
+  const isTree = isNaturalTree(target.kind);
+  const who = isTree ? 'Лісоруб' : 'Каменяр';
+  const tone = isTree ? 'wood' : 'stone';
+  const neededStationKind: EntityKind = isTree ? 'lumberjack_hut' : 'stonecutter_camp';
+  const allOfKind = island.entities.filter((e) => e.kind === neededStationKind);
+  const stations = allOfKind.filter((e) => !isUnderConstruction(e));
   if (stations.length === 0) {
     return {
       state: prevState,
       changed: false,
       events: [],
       toast:
-        neededStationKind === 'lumberjack_hut'
-          ? 'Збудуйте Станцію лісоруба (Ринок), щоб рубати дерева!'
-          : 'Збудуйте Станцію каменяра (Ринок), щоб добувати камінь!',
+        allOfKind.length > 0
+          ? `Станція ${isTree ? 'лісоруба' : 'каменяра'} ще будується — добудуйте її молотком.`
+          : isTree
+            ? 'Збудуйте Станцію лісоруба (Ринок), щоб рубати дерева!'
+            : 'Збудуйте Станцію каменяра (Ринок), щоб добувати камінь!',
     };
   }
 
-  // Toggle off if already queued on any matching station
+  // Already ordered → cancel the order
   for (const st of stations) {
     const q = getStationQueue(st);
     const idx = q.indexOf(entityId);
-    if (idx !== -1) {
-      q.splice(idx, 1);
-      st.workQueue = q;
-      if (st.activeTargetId === entityId) {
-        st.activeTargetId = null;
-        st.harvestStartedAt = null;
-      }
-      ensureStationActiveTarget(st, island, now);
-      return {
-        state,
-        changed: true,
-        events: [makeEvent(target.gx, target.gz, 'Знято з черги', 'info')],
-        toast: 'Ціль прибрано з черги робітника.',
-      };
-    }
+    if (idx === -1) continue;
+    q.splice(idx, 1);
+    st.workQueue = q;
+    st.autoSkip = [...(st.autoSkip ?? []).filter((id) => id !== entityId), entityId].slice(-AUTO_SKIP_MAX);
+    ensureStationActiveTarget(st, island, now);
+    return {
+      state,
+      changed: true,
+      events: [makeEvent(target.gx, target.gz, 'Скасовано', 'info')],
+      toast: `Замовлення скасовано — ${who.toLowerCase()} не чіпатиме це ${isTree ? 'дерево' : 'каміння'}.`,
+    };
   }
 
-  // Pick preferred focused station if valid, otherwise reachable station with shortest queue
-  let chosen: MapEntity | null = null;
-  if (preferredStationId) {
-    const pref = stations.find((s) => s.id === preferredStationId) ?? stations[0];
-    if (canWorkerReachEntity(island, pref, target)) {
-      chosen = pref;
-    }
-  } else {
-    const reachableStations = stations.filter((s) => canWorkerReachEntity(island, s, target));
-    if (reachableStations.length > 0) {
-      chosen = reachableStations[0];
-      for (const s of reachableStations) {
-        if (getStationQueue(s).length < getStationQueue(chosen).length) {
-          chosen = s;
-        }
-      }
-    }
+  // A helper already works on it on his own → make it his order #1
+  const autoOwner = stations.find((st) => st.activeTargetId === entityId);
+  if (autoOwner) {
+    autoOwner.workQueue = [entityId, ...getStationQueue(autoOwner)];
+    autoOwner.activeIsAuto = false;
+    ensureStationActiveTarget(autoOwner, island, now);
+    return {
+      state,
+      changed: true,
+      events: [makeEvent(target.gx, target.gz, `${who}: #1`, tone)],
+      toast: `${who}: #1 у черзі.`,
+    };
   }
 
-  if (!chosen) {
+  // Choose a station that can walk there
+  const reachable = stations.filter((s) => canWorkerReachEntity(island, s, target));
+  if (reachable.length === 0) {
     return {
       state: prevState,
       changed: false,
       events: [],
-      toast: 'Робітник не може дійти до цього ресурсу — спочатку розчистіть шлях!',
+      toast: `${who} не дійде сюди: шлях закрито будівлями чи скелею.`,
     };
   }
+  const preferred = preferredStationId ? reachable.find((s) => s.id === preferredStationId) : undefined;
+  const dist = (s: MapEntity) => (s.gx + 1 - target.gx) ** 2 + (s.gz + 1 - target.gz) ** 2;
+  const chosen =
+    preferred ??
+    [...reachable].sort(
+      (a, b) =>
+        Number(isStationFull(a)) - Number(isStationFull(b)) ||
+        getStationQueue(a).length - getStationQueue(b).length ||
+        dist(a) - dist(b),
+    )[0];
 
   const q = getStationQueue(chosen);
   q.push(entityId);
   chosen.workQueue = q;
+  chosen.autoSkip = (chosen.autoSkip ?? []).filter((id) => id !== entityId);
   ensureStationActiveTarget(chosen, island, now);
 
-  const label = isNaturalTree(target.kind)
-    ? `Лісоруб: #${q.length} у черзі`
-    : `Каменяр: #${q.length} у черзі`;
+  const label = `${who}: #${q.length} у черзі`;
   const fullHint = isStationFull(chosen)
-    ? ' Ділянка 3/3 повна — зберіть купки, щоб робітник встав із шезлонгу!'
+    ? ' Купки 3/3 повні — зберіть їх, щоб робітник встав із шезлонгу!'
     : '';
   return {
     state,
     changed: true,
-    events: [
-      makeEvent(target.gx, target.gz, label, isNaturalTree(target.kind) ? 'wood' : 'stone'),
-    ],
+    events: [makeEvent(target.gx, target.gz, label, tone)],
     toast: `${label}.${fullHint}`,
   };
 }
 
-/** Clear all queued targets for a specific worker station */
-export function clearStationQueue(prevState: ColonyState, stationId: string): EngineResult {
+/** Cancel all of a station's orders; the helper goes on with his current hit */
+export function clearStationQueue(prevState: ColonyState, stationId: string, now = Date.now()): EngineResult {
   const state = cloneState(prevState);
   const island = getActiveIsland(state);
   const station = island.entities.find((e) => e.id === stationId && isWorkerStation(e.kind));
@@ -769,13 +855,12 @@ export function clearStationQueue(prevState: ColonyState, stationId: string): En
     return { state: prevState, changed: false, events: [] };
   }
   station.workQueue = [];
-  station.activeTargetId = null;
-  station.harvestStartedAt = null;
+  ensureStationActiveTarget(station, island, now);
   return {
     state,
     changed: true,
     events: [],
-    toast: 'Чергу робітника очищено.',
+    toast: 'Замовлення робітника скасовано.',
   };
 }
 
@@ -861,19 +946,14 @@ function completeStationHarvestCycle(
     const idx = island.entities.findIndex((e) => e.id === target.id);
     if (idx !== -1) island.entities.splice(idx, 1);
     for (const s of island.entities) {
-      if (isWorkerStation(s.kind) && Array.isArray(s.workQueue)) {
-        s.workQueue = s.workQueue.filter((id) => id !== target.id);
-        if (s.activeTargetId === target.id) {
-          s.activeTargetId = null;
-          s.harvestStartedAt = null;
-        }
-      }
+      if (s === station || !isWorkerStation(s.kind)) continue;
+      const hadIt = getStationQueue(s).includes(target.id) || s.activeTargetId === target.id;
+      if (hadIt) ensureStationActiveTarget(s, island, now);
     }
   }
 
   if (isStationFull(station)) {
-    station.activeTargetId = null;
-    station.harvestStartedAt = null;
+    clearStationTarget(station);
     events.push(
       makeEvent(
         station.gx + 1,
@@ -883,9 +963,9 @@ function completeStationHarvestCycle(
         true,
       ),
     );
-  } else if (target.hp > 0) {
-    station.harvestStartedAt = now;
   } else {
+    // The next hit starts right away (on this target, the next order, or one he picks himself)
+    station.harvestStartedAt = now;
     ensureStationActiveTarget(station, island, now);
   }
 
@@ -979,6 +1059,7 @@ export function tickWorkers(
     if (!isWorkerStation(ent.kind) || isUnderConstruction(ent)) continue;
     if (isStationFull(ent)) continue;
     if (!ent.activeTargetId || !ent.harvestStartedAt) {
+      if (isAutoSearchPaused(ent, now) && getStationQueue(ent).length === 0) continue;
       needsWork = true;
       break;
     }
@@ -996,8 +1077,9 @@ export function tickWorkers(
   const events: GameFeedbackEvent[] = [];
   let changed = false;
 
-  for (const station of island.entities) {
-    if (!isWorkerStation(station.kind) || isUnderConstruction(station)) continue;
+  // Iterate over a copy: felling a tree removes it from island.entities mid-loop
+  const stations = island.entities.filter((e) => isWorkerStation(e.kind) && !isUnderConstruction(e));
+  for (const station of stations) {
     if (isStationFull(station)) continue;
     const beforeTarget = station.activeTargetId ?? null;
     ensureStationActiveTarget(station, island, now);
