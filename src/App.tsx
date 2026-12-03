@@ -52,10 +52,22 @@ import {
   clearLegacyColonyState,
   loadColonyState,
   loadLegacyColonyState,
+  parseColonyState,
   saveColonyState,
+  savedAtOf,
   setActiveSaveSlot,
+  setSaveListener,
 } from './game/storage';
-import { getSessionAccount, logout, type StoredAccount } from './game/auth';
+import {
+  cloudLogout,
+  cloudSaver,
+  getStoredSession,
+  loadAccountSave,
+  rememberLastNick,
+  resumeCloudSession,
+  type PlayerAccount,
+} from './online/cloud';
+import { trackEvent } from './online/firebase';
 import { RESOURCE_META } from './game/catalog';
 import {
   IslandViewport,
@@ -78,17 +90,18 @@ import type {
 } from './game/types';
 
 export function App() {
-  // The account that stayed logged in on this browser (accounts are browser-local, see game/auth.ts)
-  const [account, setAccount] = useState<StoredAccount | null>(() => {
-    const acc = getSessionAccount();
-    setActiveSaveSlot(acc?.id ?? null);
+  // The account that stayed logged in on this browser (online account, or browser-only fallback)
+  const [account, setAccount] = useState<PlayerAccount | null>(() => {
+    const acc = getStoredSession();
+    setActiveSaveSlot(acc?.slot ?? null);
     return acc;
   });
+  // Title-screen backdrop: this browser's copy of the island
   const [gameState, setGameState] = useState<ColonyState>(() => {
-    const acc = getSessionAccount();
-    const loaded = acc ? loadColonyState() : null;
+    const loaded = getStoredSession() ? loadColonyState() : null;
     return loaded ?? createInitialState('Колоніст');
   });
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [phase, setPhase] = useState<'title' | 'playing' | 'paused'>('title');
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [activeTool, setActiveTool] = useState<ActiveToolMode>('none');
@@ -157,6 +170,7 @@ export function App() {
 
         if (res.state.level > prev.level) {
           const gained = res.state.level - prev.level;
+          trackEvent('level_up', { level: res.state.level });
           window.setTimeout(() => {
             setLevelUp({ level: res.state.level, gained });
             colonyAudio.play('levelup');
@@ -258,11 +272,51 @@ export function App() {
     setLevelUp(null);
   }, []);
 
-  /** Loads the account's own island (or starts a new one) and enters the game */
+  // Every local save is also queued for the cloud (ignored for browser-only accounts)
+  useEffect(() => {
+    setSaveListener((raw) => cloudSaver.schedule(raw));
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') void cloudSaver.flush();
+    };
+    const onPageHide = () => void cloudSaver.flush();
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      setSaveListener(null);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  }, []);
+
+  /** Another device saved a newer island while we were offline: switch to it */
+  const handleCloudConflict = useCallback(
+    (raw: string) => {
+      const loaded = parseColonyState(raw);
+      if (!loaded) return;
+      const st = { ...loaded, playerName: stateRef.current.playerName };
+      saveColonyState(st);
+      stateRef.current = st;
+      setGameState(st);
+      resetUi();
+      showToast('Підвантажено новіший прогрес з іншого пристрою.');
+    },
+    [resetUi, showToast],
+  );
+
+  /** Loads the account's own island (the newer of browser and cloud copies) and enters the game */
   const enterGame = useCallback(
-    (acc: StoredAccount) => {
-      setActiveSaveSlot(acc.id);
-      let st = loadColonyState();
+    async (acc: PlayerAccount, opts: { verify?: boolean; notice?: string } = {}) => {
+      if (opts.verify && acc.mode === 'cloud') {
+        const status = await resumeCloudSession(acc);
+        if (status === 'signed-out') {
+          setAccount(null);
+          setAuthNotice('Сесія завершилась — увійдіть знову.');
+          return;
+        }
+      }
+      setActiveSaveSlot(acc.slot);
+      const loaded = await loadAccountSave(acc);
+      let st = parseColonyState(loaded.raw);
       if (!st) {
         // The pre-accounts save of this browser goes to the first account that logs in
         const legacy = loadLegacyColonyState();
@@ -274,31 +328,43 @@ export function App() {
         }
       }
       st = { ...st, playerName: acc.nick };
+      if (acc.mode === 'cloud' && acc.uid) {
+        cloudSaver.start(acc.uid, savedAtOf(loaded.raw), loaded.cloudChecked, handleCloudConflict);
+      } else {
+        cloudSaver.stop();
+      }
+      rememberLastNick(acc.nick);
       saveColonyState(st);
       stateRef.current = st;
       setGameState(st);
       setAccount(acc);
+      setAuthNotice(null);
       resetUi();
       setPhase('playing');
       const tickRes = tickWorkers(st, Date.now());
       if (tickRes.changed) applyEngineResult(tickRes);
       setDailyDay(getDailyBonusDay(stateRef.current));
+      if (opts.notice) showToast(opts.notice);
     },
-    [applyEngineResult, resetUi],
+    [applyEngineResult, handleCloudConflict, resetUi, showToast],
   );
 
-  const handleLogout = useCallback(() => {
-    if (account) saveColonyState(stateRef.current);
-    logout();
+  const handleLogout = useCallback(async () => {
+    // On the title screen the island is only a backdrop: saving it would mark a stale copy as new
+    if (account && phase !== 'title') saveColonyState(stateRef.current);
+    await Promise.race([cloudSaver.flush().catch(() => {}), new Promise((r) => window.setTimeout(r, 3000))]);
+    cloudSaver.stop();
+    void cloudLogout();
     setActiveSaveSlot(null);
     setAccount(null);
+    setAuthNotice(null);
     resetUi();
     setDailyDay(null);
     const fresh = createInitialState('Колоніст');
     stateRef.current = fresh;
     setGameState(fresh);
     setPhase('title');
-  }, [account, resetUi]);
+  }, [account, phase, resetUi]);
 
   const handleSelectTool = useCallback(
     (tool: ActiveToolMode) => {
@@ -730,10 +796,14 @@ export function App() {
 
       {phase === 'title' && (
         <AuthScreen
+          key={account?.slot ?? 'none'}
           sessionAccount={account}
-          onAuthed={(acc) => enterGame(acc)}
-          onContinue={() => account && enterGame(account)}
-          onSwitchAccount={handleLogout}
+          notice={authNotice}
+          onAuthed={(res) => enterGame(res.account, { notice: res.notice })}
+          onContinue={async () => {
+            if (account) await enterGame(account, { verify: true });
+          }}
+          onSwitchAccount={() => void handleLogout()}
         />
       )}
 
@@ -851,8 +921,13 @@ export function App() {
                     <span>Каменів: {gameState.stats.rocksMined}</span>
                     <span>Страв: {gameState.counters.cook ?? 0}</span>
                   </div>
-                  <p className="mt-2 text-[10.5px] font-semibold text-[#8a6a3e] leading-snug">
-                    Прогрес зберігається автоматично в цьому браузері.
+                  <p
+                    data-testid="profile-save-mode"
+                    className="mt-2 text-[10.5px] font-semibold text-[#8a6a3e] leading-snug"
+                  >
+                    {account?.mode === 'cloud'
+                      ? 'Прогрес зберігається в хмарі — грайте з будь-якого пристрою.'
+                      : 'Офлайн-акаунт: прогрес лише в цьому браузері. Вийдіть і увійдіть знову з тим самим паролем, коли буде інтернет, — острів переїде в хмару.'}
                   </p>
                   <div className="mt-3 flex justify-end gap-2">
                     <button
@@ -865,7 +940,7 @@ export function App() {
                     <button
                       type="button"
                       data-testid="profile-logout"
-                      onClick={handleLogout}
+                      onClick={() => void handleLogout()}
                       className="jelly jelly-red px-3.5 py-1.5 text-xs"
                     >
                       Вийти

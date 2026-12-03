@@ -231,16 +231,51 @@ export function clearLegacyColonyState(): void {
   }
 }
 
+/** The save as stored (local cache and cloud): JSON text with version and save time */
+export function serializeColonyState(state: ColonyState, savedAt = Date.now()): string {
+  return JSON.stringify({ ...state, version: SAVE_VERSION, lastSavedAt: savedAt });
+}
+
+/** Save time of a stored save text, 0 if unreadable */
+export function savedAtOf(raw: string | null): number {
+  if (!raw) return 0;
+  try {
+    const v = (JSON.parse(raw) as { lastSavedAt?: unknown }).lastSavedAt;
+    return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Raw save text of any slot (used to move a browser-only save into the cloud) */
+export function readSaveSlotRaw(accountId: string): string | null {
+  return readKey(saveKeyForAccount(accountId));
+}
+
+export function writeSaveSlotRaw(accountId: string, raw: string): void {
+  try {
+    window.localStorage.setItem(saveKeyForAccount(accountId), raw);
+  } catch {
+    // Storage full / unavailable: the cloud copy still exists
+  }
+}
+
+/** Called with every saved text (the cloud sync listens here) */
+let saveListener: ((raw: string) => void) | null = null;
+
+export function setSaveListener(fn: ((raw: string) => void) | null): void {
+  saveListener = fn;
+}
+
 export function saveColonyState(state: ColonyState): void {
   if (!activeSaveKey) return;
+  const raw = serializeColonyState(state);
   try {
-    window.localStorage.setItem(
-      activeSaveKey,
-      JSON.stringify({ ...state, version: SAVE_VERSION, lastSavedAt: Date.now() }),
-    );
+    window.localStorage.setItem(activeSaveKey, raw);
   } catch {
     // Ignore quota errors in restricted browsing modes
   }
+  saveListener?.(raw);
 }
 
 export function clearColonyState(): void {

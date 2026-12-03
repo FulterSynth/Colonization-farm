@@ -1,26 +1,27 @@
 import { useState } from 'react';
-import { Eye, EyeOff, Lock, LogIn, Play, User, UserPlus } from 'lucide-react';
-import {
-  hasAnyAccount,
-  loginAccount,
-  NICK_MAX,
-  registerAccount,
-  type StoredAccount,
-} from '../game/auth';
+import { Cloud, CloudOff, Eye, EyeOff, Lock, LogIn, Play, User, UserPlus } from 'lucide-react';
+import { hasAnyAccount, NICK_MAX } from '../game/auth';
+import { cloudLogin, cloudRegister, getLastNick, type CloudAuthResult, type PlayerAccount } from '../online/cloud';
 import { TitleCrestSvg } from './HudIcons';
+
+type AuthSuccess = Extract<CloudAuthResult, { ok: true }>;
 
 interface AuthScreenProps {
   /** Account that stayed logged in on this browser */
-  sessionAccount: StoredAccount | null;
-  onAuthed: (account: StoredAccount, isNew: boolean) => void;
-  onContinue: () => void;
+  sessionAccount: PlayerAccount | null;
+  /** Message to show above the form (e.g. "log in again") */
+  notice?: string | null;
+  onAuthed: (res: AuthSuccess) => Promise<void>;
+  onContinue: () => Promise<void>;
   onSwitchAccount: () => void;
 }
 
 /** Title screen with nickname + password registration and login. */
-export function AuthScreen({ sessionAccount, onAuthed, onContinue, onSwitchAccount }: AuthScreenProps) {
-  const [mode, setMode] = useState<'login' | 'register'>(() => (hasAnyAccount() ? 'login' : 'register'));
-  const [nick, setNick] = useState('');
+export function AuthScreen({ sessionAccount, notice, onAuthed, onContinue, onSwitchAccount }: AuthScreenProps) {
+  const [mode, setMode] = useState<'login' | 'register'>(() =>
+    hasAnyAccount() || getLastNick() ? 'login' : 'register',
+  );
+  const [nick, setNick] = useState(() => getLastNick());
   const [password, setPassword] = useState('');
   const [password2, setPassword2] = useState('');
   const [showPass, setShowPass] = useState(false);
@@ -37,16 +38,26 @@ export function AuthScreen({ sessionAccount, onAuthed, onContinue, onSwitchAccou
     }
     setBusy(true);
     try {
-      const res = mode === 'register' ? await registerAccount(nick, password) : await loginAccount(nick, password);
+      const res = mode === 'register' ? await cloudRegister(nick, password) : await cloudLogin(nick, password);
       if (res.ok) {
         setPassword('');
         setPassword2('');
-        onAuthed(res.account, mode === 'register');
+        await onAuthed(res);
       } else {
         setError(res.error);
       }
     } catch {
       setError('Щось пішло не так. Спробуйте ще раз.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const continueGame = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await onContinue();
     } finally {
       setBusy(false);
     }
@@ -74,6 +85,14 @@ export function AuthScreen({ sessionAccount, onAuthed, onContinue, onSwitchAccou
         style={{ animationDelay: '120ms' }}
       >
         <div className="parchment px-4 py-4">
+          {notice && (
+            <div
+              data-testid="auth-notice"
+              className="mb-3 px-3 py-1.5 rounded-xl bg-[#fff4cf] border-2 border-[#e8a21b] text-xs font-extrabold text-[#7a4a0a] text-center"
+            >
+              {notice}
+            </div>
+          )}
           {sessionAccount ? (
             <div className="flex flex-col items-center gap-3">
               <p className="text-center text-sm font-bold text-[#6e4a22]">
@@ -84,15 +103,28 @@ export function AuthScreen({ sessionAccount, onAuthed, onContinue, onSwitchAccou
               <button
                 type="button"
                 data-testid="auth-continue"
+                disabled={busy}
                 onClick={(e) => {
                   e.currentTarget.blur();
-                  onContinue();
+                  void continueGame();
                 }}
                 className="jelly jelly-green w-full py-3.5 text-2xl"
               >
                 <Play className="w-7 h-7 fill-current" strokeWidth={3} />
-                <span>Грати!</span>
+                <span>{busy ? 'Пливемо…' : 'Грати!'}</span>
               </button>
+              {sessionAccount.mode === 'local' && (
+                <p
+                  data-testid="auth-local-hint"
+                  className="flex items-start gap-1.5 text-[10.5px] leading-snug font-semibold text-[#8a6a3e]"
+                >
+                  <CloudOff className="w-4 h-4 shrink-0 text-[#a0682a]" />
+                  <span>
+                    Цей острів лише в браузері. Щоб перенести його в хмару, натисніть «Увійти в інший
+                    акаунт» і увійдіть з тим самим ніком і паролем.
+                  </span>
+                </p>
+              )}
               <button
                 type="button"
                 data-testid="auth-switch"
@@ -200,9 +232,12 @@ export function AuthScreen({ sessionAccount, onAuthed, onContinue, onSwitchAccou
                 <span>{busy ? 'Зачекайте…' : mode === 'login' ? 'Увійти' : 'Створити колоніста'}</span>
               </button>
 
-              <p className="text-[10.5px] leading-snug font-semibold text-[#8a6a3e] text-center">
-                Акаунт і прогрес зберігаються лише в цьому браузері. Пароль зберігається зашифрованим
-                (хеш), але це не захищений сервер — не використовуйте пароль від інших сайтів.
+              <p className="flex items-start gap-1.5 text-[10.5px] leading-snug font-semibold text-[#8a6a3e]">
+                <Cloud className="w-4 h-4 shrink-0 text-[#a0682a]" />
+                <span>
+                  Острів зберігається в хмарі — грайте з будь-якого пристрою. Нік бачать інші гравці.
+                  Не використовуйте пароль від інших сайтів.
+                </span>
               </p>
             </form>
           )}

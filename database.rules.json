@@ -1,0 +1,28 @@
+{
+  "rules": {
+    "profiles": {
+      "$uid": {
+        ".read": "auth != null",
+        ".write": "auth != null && auth.uid === $uid",
+        "nick": {
+          ".validate": "newData.isString() && newData.val().length >= 3 && newData.val().length <= 18"
+        },
+        "createdAt": { ".validate": "newData.isNumber()" },
+        "$other": { ".validate": false }
+      }
+    },
+    "nicknames": {
+      "$key": {
+        ".read": "auth != null",
+        ".write": "auth != null && newData.val() === auth.uid && auth.token.email === 'n_' + $key + '@players.kovel-game.app'"
+      }
+    },
+    "saves": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['data', 'savedAt']) && newData.child('data').isString() && newData.child('data').val().length < 5000000 && newData.child('savedAt').isNumber()"
+      }
+    }
+  }
+}
