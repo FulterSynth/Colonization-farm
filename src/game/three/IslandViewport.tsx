@@ -80,6 +80,8 @@ export interface IslandViewportHandle {
   triggerFeedbackBurst: (events: GameFeedbackEvent[]) => void;
   enqueueHeroTask: (task: HeroQueuedTask) => void;
   clearHeroTasks: () => void;
+  /** Projects a grid cell to viewport pixel coordinates (for flying reward icons) */
+  projectGridToScreen: (gx: number, gz: number) => { x: number; y: number } | null;
 }
 
 interface IslandViewportProps {
@@ -396,6 +398,7 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
       syncEntities: () => void;
       syncIslandPalette: () => void;
       syncBuildGhost: () => void;
+      projectGrid: (gx: number, gz: number) => { x: number; y: number } | null;
     } | null>(null);
 
     useImperativeHandle(ref, () => ({
@@ -403,6 +406,7 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
       triggerFeedbackBurst: (events) => apiRef.current?.triggerBurst(events),
       enqueueHeroTask: (task) => apiRef.current?.enqueueHeroTask(task),
       clearHeroTasks: () => apiRef.current?.clearHeroTasks(),
+      projectGridToScreen: (gx, gz) => apiRef.current?.projectGrid(gx, gz) ?? null,
     }));
 
     useEffect(() => {
@@ -442,8 +446,9 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
         powerPreference: 'high-performance',
       });
       renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 0.99;
+      // Neutral tone mapping keeps saturated "toy" colours instead of ACES' filmic desaturation
+      renderer.toneMapping = THREE.NeutralToneMapping;
+      renderer.toneMappingExposure = 1.0;
       renderer.setPixelRatio(
         isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, isMobileDevice ? 1.5 : 2),
       );
@@ -483,10 +488,10 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
       camera.updateProjectionMatrix();
 
       // Rich sunlit Vizor storybook daylight lighting
-      const hemi = new THREE.HemisphereLight(0xbbe9ff, 0x2a4e1e, 0.68);
+      const hemi = new THREE.HemisphereLight(0xd2f1ff, 0x4f7a2a, 0.8);
       scene.add(hemi);
 
-      const sun = new THREE.DirectionalLight(0xffebb5, 1.66);
+      const sun = new THREE.DirectionalLight(0xfff0c4, 1.75);
       sun.position.set(22, 34, 16);
       if (!isSoftwareGl) {
         sun.castShadow = true;
@@ -816,6 +821,47 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
       const entityMeshMap = new Map<string, { group: THREE.Group; signature: string; wobble: number; hitFlash: number }>();
       let entityVisualMeshes: THREE.Object3D[] = [];
       let entityHitboxes: THREE.Object3D[] = [];
+      let entitiesSyncedOnce = false;
+
+      // --- Hover highlight (glowing pulse on the object under the cursor) ---
+      const highlightCache = new Map<THREE.Material, THREE.MeshStandardMaterial>();
+      const highlightSwaps: Array<{ mesh: THREE.Mesh; orig: THREE.Material }> = [];
+      let hoveredEntityId: string | null = null;
+      let hoveredGroup: THREE.Group | null = null;
+      function clearHighlight() {
+        for (const sw of highlightSwaps) sw.mesh.material = sw.orig;
+        highlightSwaps.length = 0;
+        hoveredGroup = null;
+      }
+      function applyHighlight(group: THREE.Group) {
+        clearHighlight();
+        group.traverse((child) => {
+          const m = child as THREE.Mesh;
+          if (!m.isMesh || m.userData.isHitbox || Array.isArray(m.material)) return;
+          const orig = m.material as THREE.Material;
+          if (!(orig as THREE.MeshStandardMaterial).isMeshStandardMaterial) return;
+          let hl = highlightCache.get(orig);
+          if (!hl) {
+            hl = (orig as THREE.MeshStandardMaterial).clone();
+            // keep custom shader tweaks (e.g. foliage wind sway) on the glowing copy
+            hl.onBeforeCompile = orig.onBeforeCompile;
+            hl.customProgramCacheKey = orig.customProgramCacheKey.bind(orig);
+            hl.emissive = new THREE.Color(0xffc94a);
+            hl.emissiveIntensity = 0.15;
+            highlightCache.set(orig, hl);
+          }
+          highlightSwaps.push({ mesh: m, orig });
+          m.material = hl;
+        });
+        hoveredGroup = group;
+      }
+      function setHoveredEntity(id: string | null) {
+        if (id === hoveredEntityId && (!id || entityMeshMap.get(id)?.group === hoveredGroup)) return;
+        hoveredEntityId = id;
+        const rec = id ? entityMeshMap.get(id) : undefined;
+        if (rec) applyHighlight(rec.group);
+        else clearHighlight();
+      }
 
       // Hero Colonist standing on open lower clearing near Colony Hall (A* collision-avoiding walk & walk-before-action!)
       const heroMesh = buildColonistMesh(mats, 'hero');
@@ -1115,6 +1161,117 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
       }
 
       // --- Hover Tile (Normal Mode) & Luminous Green/Red Rotatable 3D Ghost (Build Mode) ---
+      // --- Sky life: puffy drifting cartoon clouds + circling seagulls ---
+      const skyRoot = new THREE.Group();
+      scene.add(skyRoot);
+      const cloudGeo = new THREE.IcosahedronGeometry(1, 2);
+      const cloudMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        emissive: 0xdcecff,
+        emissiveIntensity: 0.35,
+        roughness: 1,
+        metalness: 0,
+        transparent: true,
+        opacity: 0.92,
+      });
+      interface CloudVisual { group: THREE.Group; speed: number; }
+      const clouds: CloudVisual[] = [];
+      const cloudSeeds: Array<[number, number, number, number]> = [
+        // x, z, height, scale — kept around the shoreline so the farm stays readable
+        [-36, -10, 15, 0.95],
+        [-20, -36, 17, 0.8],
+        [32, -28, 16, 0.9],
+        [40, 14, 14, 0.7],
+        [-34, 30, 13, 0.8],
+        [12, 42, 12, 0.65],
+      ];
+      for (const [cx, cz, cy, cs] of cloudSeeds) {
+        const g = new THREE.Group();
+        const puffs: Array<[number, number, number, number]> = [
+          [0, 0, 0, 2.3],
+          [2.2, -0.3, 0.4, 1.8],
+          [-2.1, -0.4, -0.2, 1.7],
+          [0.9, 1.0, -0.3, 1.6],
+          [-0.9, 0.8, 0.5, 1.4],
+          [3.6, -0.7, 0.1, 1.1],
+          [-3.4, -0.8, 0.3, 1.0],
+        ];
+        for (const [px, py, pz, pr] of puffs) {
+          const puff = new THREE.Mesh(cloudGeo, cloudMat);
+          puff.position.set(px, py, pz);
+          puff.scale.set(pr, pr * 0.82, pr);
+          puff.userData.ignoreRaycast = true;
+          g.add(puff);
+        }
+        g.position.set(cx, cy, cz);
+        g.scale.setScalar(cs);
+        skyRoot.add(g);
+        clouds.push({ group: g, speed: 0.5 + Math.random() * 0.45 });
+      }
+
+      const gullMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
+      const gullTipMat = new THREE.MeshStandardMaterial({ color: 0x2f3a44, roughness: 0.8 });
+      const gullWingGeo = new THREE.BoxGeometry(0.9, 0.05, 0.32);
+      const gullTipGeo = new THREE.BoxGeometry(0.28, 0.06, 0.24);
+      const gullBodyGeo = new THREE.CapsuleGeometry(0.13, 0.42, 3, 6);
+      interface GullVisual { group: THREE.Group; left: THREE.Object3D; right: THREE.Object3D; radius: number; height: number; speed: number; phase: number; }
+      const gulls: GullVisual[] = [];
+      const gullSeeds: Array<[number, number, number, number]> = [
+        [21, 9.5, 0.32, 0],
+        [24, 10.5, 0.27, 2.2],
+        [18, 8.5, -0.36, 4.1],
+      ];
+      for (const [radius, height, speed, phase] of gullSeeds) {
+        const g = new THREE.Group();
+        const body = new THREE.Mesh(gullBodyGeo, gullMat);
+        body.rotation.x = Math.PI / 2;
+        g.add(body);
+        const makeWing = (side: 1 | -1) => {
+          const pivot = new THREE.Group();
+          const wing = new THREE.Mesh(gullWingGeo, gullMat);
+          wing.position.x = side * 0.45;
+          const tip = new THREE.Mesh(gullTipGeo, gullTipMat);
+          tip.position.x = side * 0.95;
+          pivot.add(wing, tip);
+          g.add(pivot);
+          return pivot;
+        };
+        const left = makeWing(-1);
+        const right = makeWing(1);
+        g.traverse((c) => (c.userData.ignoreRaycast = true));
+        skyRoot.add(g);
+        gulls.push({ group: g, left, right, radius, height, speed, phase });
+      }
+
+      function updateSkyLife(dt: number, t: number) {
+        for (const c of clouds) {
+          c.group.position.x += c.speed * dt;
+          if (c.group.position.x > 48) c.group.position.x = -48;
+          c.group.position.y += Math.sin(t * 0.6 + c.speed * 10) * 0.002;
+        }
+        for (const gl of gulls) {
+          const a = gl.phase + t * gl.speed;
+          const x = Math.cos(a) * gl.radius;
+          const z = Math.sin(a) * gl.radius * 0.8;
+          gl.group.position.set(x, gl.height + Math.sin(t * 1.3 + gl.phase) * 0.6, z);
+          // face along the direction of travel
+          const dir = gl.speed > 0 ? 1 : -1;
+          gl.group.rotation.y = Math.atan2(-Math.sin(a) * dir, Math.cos(a) * 0.8 * dir);
+          const flap = Math.sin(t * 9 + gl.phase) * 0.55;
+          gl.left.rotation.z = flap;
+          gl.right.rotation.z = -flap;
+        }
+      }
+      function disposeSkyLife() {
+        cloudGeo.dispose();
+        cloudMat.dispose();
+        gullMat.dispose();
+        gullTipMat.dispose();
+        gullWingGeo.dispose();
+        gullTipGeo.dispose();
+        gullBodyGeo.dispose();
+      }
+
       const hoverMat = new THREE.MeshBasicMaterial({
         color: 0xffe07d,
         transparent: true,
@@ -1418,10 +1575,17 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
             mesh.position.set(wx, getTerrainHeight(wx, wz), wz);
             mesh.rotation.y = -rot * (Math.PI / 2);
             entityRoot.add(mesh);
-            entityMeshMap.set(ent.id, { group: mesh, signature: sig, wobble: 0, hitFlash: 0 });
+            entityMeshMap.set(ent.id, {
+              group: mesh,
+              signature: sig,
+              // Squash-and-stretch "pop" whenever an object appears or changes stage
+              wobble: entitiesSyncedOnce ? 1 : 0,
+              hitFlash: 0,
+            });
           }
         }
 
+        entitiesSyncedOnce = true;
         for (const [id, rec] of entityMeshMap.entries()) {
           if (!activeIds.has(id)) {
             entityRoot.remove(rec.group);
@@ -1917,6 +2081,35 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
         updatePointer(e.clientX, e.clientY);
         raycaster.setFromCamera(pointer, camera);
 
+        // Object hover: glow + contextual cursor (axe over trees, pickaxe over rocks, sickle over ripe wheat)
+        if (!buildModeRef.current && !blockGroundRef.current) {
+          const target = pickTargetAtClient(e.clientX, e.clientY, e.pointerType);
+          raycaster.setFromCamera(pointer, camera);
+          let hoverKind = '';
+          if (target?.type === 'entity') {
+            setHoveredEntity(target.entityId);
+            const ent = stateRef.current.islands[stateRef.current.activeIsland].entities.find(
+              (x) => x.id === target.entityId,
+            );
+            if (ent) {
+              if (ent.kind.startsWith('tree_')) hoverKind = 'tree';
+              else if (ent.kind.startsWith('rock_')) hoverKind = 'rock';
+              else if (ent.kind === 'plot' && ent.cropId && getCropProgress(ent, Date.now()) >= 1)
+                hoverKind = 'ready';
+              else hoverKind = 'hand';
+            }
+          } else {
+            setHoveredEntity(null);
+            if (target?.type === 'worker') hoverKind = 'hand';
+          }
+          if (renderer.domElement.dataset.hover !== hoverKind) {
+            renderer.domElement.dataset.hover = hoverKind;
+          }
+        } else if (hoveredEntityId) {
+          setHoveredEntity(null);
+          renderer.domElement.dataset.hover = '';
+        }
+
         const pt = pickTerrainPoint();
         if (!pt) {
           hoverTile.visible = false;
@@ -2119,6 +2312,12 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
                     ? 0xe84a7a
                     : 0xffd152;
             spawnParticles(wx, wz, burstColor, ev.heavy ? 20 : 8);
+            for (const ent of stateRef.current.islands[stateRef.current.activeIsland].entities) {
+              if (ent.gx === ev.gx && ent.gz === ev.gz) {
+                const rec = entityMeshMap.get(ent.id);
+                if (rec) rec.wobble = Math.max(rec.wobble, ev.heavy ? 1 : 0.6);
+              }
+            }
             if (ev.heavy) {
               cameraTrauma = Math.min(1, cameraTrauma + 0.38);
               hitstopTimer = 0.04;
@@ -2138,6 +2337,18 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
           if (popups.length > 0 && callbacksRef.current.onPopupsSpawn) {
             callbacksRef.current.onPopupsSpawn(popups);
           }
+        },
+        projectGrid: (gx: number, gz: number) => {
+          const rect = renderer.domElement.getBoundingClientRect();
+          const wx = gx * TILE_SIZE;
+          const wz = gz * TILE_SIZE;
+          _vec3.set(wx, getTerrainHeight(wx, wz) + 1.2, wz);
+          _vec3.project(camera);
+          if (_vec3.z < -1 || _vec3.z > 1) return null;
+          return {
+            x: rect.left + ((_vec3.x + 1) / 2) * rect.width,
+            y: rect.top + ((-_vec3.y + 1) / 2) * rect.height,
+          };
         },
         enqueueHeroTask,
         clearHeroTasks,
@@ -2637,6 +2848,11 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
             const s = Math.sin(rec.wobble * Math.PI * 3) * rec.wobble * 0.14;
             rec.group.rotation.z = s;
             rec.group.scale.set(1 + rec.wobble * 0.08, 1 - rec.wobble * 0.08, 1 + rec.wobble * 0.08);
+          } else if (rec.group === hoveredGroup) {
+            // hovered objects "breathe" slightly bigger so they read as clickable
+            rec.group.rotation.z = 0;
+            const hs = 1.04 + Math.sin(elapsed * 6.5) * 0.015;
+            rec.group.scale.set(hs, hs, hs);
           } else {
             rec.group.rotation.z = 0;
             rec.group.scale.set(1, 1, 1);
@@ -2660,6 +2876,17 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
             qRing.rotation.y = elapsed * 0.8;
           }
         }
+
+        // Hover glow pulse (and re-apply if the hovered object was rebuilt)
+        if (hoveredEntityId) {
+          const rec = entityMeshMap.get(hoveredEntityId);
+          if (!rec) setHoveredEntity(null);
+          else if (rec.group !== hoveredGroup) applyHighlight(rec.group);
+          const glow = 0.1 + Math.sin(elapsed * 6.5) * 0.05;
+          for (const hl of highlightCache.values()) hl.emissiveIntensity = glow;
+        }
+
+        updateSkyLife(simDt, elapsed);
 
         // Subtle luminous breathing on build ghost
         if (ghostRoot.visible) {
@@ -2733,6 +2960,9 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
         (foamRing.material as THREE.Material).dispose();
         hoverTile.geometry.dispose();
         hoverMat.dispose();
+        clearHighlight();
+        for (const hl of highlightCache.values()) hl.dispose();
+        disposeSkyLife();
         walkMarker.geometry.dispose();
         walkMarkerMat.dispose();
         actionBeacon.geometry.dispose();

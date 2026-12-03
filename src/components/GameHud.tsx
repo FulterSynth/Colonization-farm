@@ -42,9 +42,10 @@ import {
   CoinIcon,
   GoldenLevelStarIcon,
   RubyIcon,
-  ShovelMarketIcon,
+  BarnIcon,
+  MarketStallIcon,
+  SpeakerIcon,
   StoneIcon,
-  StorageArrowIcon,
   ToolDigShovelIcon,
   ToolMoveArrowsIcon,
   ToolSellCoinsIcon,
@@ -54,6 +55,17 @@ import {
   ZipArchiveIcon,
 } from './HudIcons';
 import { BuildingIllustration, CropIllustration, ResourceIllustration } from './ShopIllustrations';
+import { useTweenedNumber } from './RewardFx';
+
+const POPUP_TONE_COLOR: Record<string, string> = {
+  gold: '#ffe14d',
+  xp: '#86e1ff',
+  wood: '#ffc58a',
+  stone: '#eef3f6',
+  ruby: '#ff9cc2',
+  info: '#ffffff',
+  warn: '#ff9a7a',
+};
 
 interface GameHudProps {
   state: ColonyState;
@@ -84,6 +96,8 @@ interface GameHudProps {
   onCloseGrowingPlot: () => void;
   onSpeedUpCrop: (plotId: string) => void;
   onEditName: () => void;
+  muted: boolean;
+  onToggleMute: () => void;
 }
 
 export function GameHud({
@@ -115,10 +129,15 @@ export function GameHud({
   onCloseGrowingPlot,
   onSpeedUpCrop,
   onEditName,
+  muted,
+  onToggleMute,
 }: GameHudProps) {
+  const shownCoins = useTweenedNumber(state.coins);
+  const shownRubies = useTweenedNumber(state.rubies);
+  const shownXp = useTweenedNumber(state.xp);
   const isAdmin = isAdminPlayerName(state.playerName);
   const xpNeed = XP_PER_LEVEL(state.level);
-  const xpPct = Math.min(100, Math.round((state.xp / xpNeed) * 100));
+  const xpPct = Math.min(100, Math.round((shownXp / xpNeed) * 100));
   const island = state.islands[state.activeIsland];
 
   const focusedStation = focusedStationId
@@ -160,18 +179,12 @@ export function GameHud({
       {popups.map((p) => (
         <div
           key={p.id}
-          style={{ left: p.screenX, top: p.screenY }}
-          className={`fixed -translate-x-1/2 -translate-y-1/2 font-extrabold text-sm tracking-wide drop-shadow-[0_2px_3px_rgba(0,0,0,0.92)] animate-bounce ${
-            p.tone === 'gold'
-              ? 'text-[#ffe678]'
-              : p.tone === 'wood'
-                ? 'text-[#f2bc7c]'
-                : p.tone === 'stone'
-                  ? 'text-[#d9e5ee]'
-                  : p.tone === 'ruby'
-                    ? 'text-[#ff7aa8]'
-                    : 'text-[#b5f2ff]'
-          }`}
+          style={{
+            left: p.screenX,
+            top: p.screenY,
+            color: POPUP_TONE_COLOR[p.tone] ?? '#ffffff',
+          }}
+          className="fixed float-text toon-text-sm text-base sm:text-lg whitespace-nowrap"
         >
           {p.text}
         </div>
@@ -197,80 +210,99 @@ export function GameHud({
       ))}
 
       {/* ========================================================================
-          TOP BAR — Authentic Vizor "Зомбі Ферма" Warm Chocolate HUD Capsules
+          TOP BAR — big level star + nameplate, chunky currency counters
          ======================================================================== */}
-      <div className="absolute top-2.5 left-2.5 right-2.5 flex items-start justify-between gap-2">
-        {/* Top-Left: Oversized Golden Level Star + Chocolate Nameplate & XP Bar */}
-        <div
-          onPointerDown={stopCanvasBleed}
-          className="pointer-events-auto flex items-center"
-        >
+      <div className="absolute top-3 left-3 right-3 flex items-start justify-between gap-2">
+        {/* Top-left: level star overlapping a wooden nameplate with XP bar */}
+        <div onPointerDown={stopCanvasBleed} className="pointer-events-auto flex items-center">
           <button
             type="button"
             onClick={onEditName}
             title="Змінити нікнейм колоніста"
-            className="relative flex items-center pl-8 sm:pl-9 pr-3.5 py-1.5 rounded-full bg-gradient-to-b from-[#6e4526] via-[#4a2b14] to-[#2e1808] border-[2.5px] border-[#d6a04a] shadow-[0_5px_14px_rgba(18,8,2,0.7),inset_0_2px_0_rgba(255,228,163,0.35)] hover:brightness-110 transition-all cursor-pointer active:scale-95"
+            className="relative flex items-center wood-frame wood-frame-sm !rounded-2xl !py-0.5 !pr-1.5 sm:!pr-2 !pl-10 sm:!pl-14 cursor-pointer transition-transform hover:scale-[1.03] active:scale-95"
           >
-            {/* Tilted oversized Golden Star Badge */}
-            <div className="absolute -left-2 -top-1.5 w-11 h-11 sm:w-12 sm:h-12 flex items-center justify-center -rotate-6 drop-shadow-[0_4px_5px_rgba(0,0,0,0.65)]">
-              <GoldenLevelStarIcon className="w-11 h-11 sm:w-12 sm:h-12" />
-              <span className="absolute text-[#4a2204] font-black text-sm sm:text-base leading-none mt-0.5 drop-shadow-[0_1px_0_rgba(255,244,185,0.85)]">
+            <div
+              data-fly-target="xp"
+              className="absolute -left-4 -top-3 w-14 h-14 sm:w-[4.6rem] sm:h-[4.6rem] flex items-center justify-center star-pulse"
+            >
+              <GoldenLevelStarIcon className="absolute inset-0 w-full h-full drop-shadow-[0_4px_0_rgba(60,30,5,0.55)]" />
+              <span className="relative toon-text text-xl sm:text-2xl leading-none mt-1">
                 {state.level}
               </span>
             </div>
 
-            <div className="flex flex-col items-start min-w-[92px] sm:min-w-[126px]">
-              <div className="flex items-center gap-1.5 w-full justify-between">
-                <span className="text-[#fff6dd] font-extrabold text-xs sm:text-sm leading-tight truncate max-w-[100px] sm:max-w-[130px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]">
+            <div className="flex flex-col items-stretch gap-1 min-w-[84px] sm:min-w-[160px] pl-2 pr-1 py-1 sm:py-1.5">
+              <div className="flex items-center gap-1.5 justify-between">
+                <span className="toon-text-sm text-sm sm:text-base leading-tight truncate max-w-[84px] sm:max-w-[150px]">
                   {state.playerName}
                 </span>
-                {isAdmin && (
-                  <Crown className="w-3.5 h-3.5 text-[#ffd94a] shrink-0" />
-                )}
+                {isAdmin && <Crown className="w-4 h-4 text-[#ffe14d] shrink-0 drop-shadow-[0_1px_0_#3b1d06]" />}
               </div>
-              {/* Sculpted Vizor Golden XP Bar */}
-              <div className="mt-1 w-full h-2.5 rounded-full bg-[#241207] border border-[#96662c] overflow-hidden p-[1px]">
-                <div
-                  className="h-full rounded-full bg-gradient-to-b from-[#ffe978] via-[#f2b324] to-[#c4760a] transition-all duration-300"
-                  style={{ width: `${Math.max(6, xpPct)}%` }}
-                />
+              <div className="xp-bar">
+                <div className="xp-bar-fill" style={{ width: `${Math.max(8, xpPct)}%` }} />
+                <span className="absolute inset-0 flex items-center justify-center toon-text-xs text-[10px] sm:text-[11px] leading-none tabular-nums">
+                  {shownXp} / {xpNeed}
+                </span>
               </div>
-              <span className="text-[9px] font-bold text-[#e5c896] leading-none mt-0.5 tabular-nums">
-                XP {state.xp}/{xpNeed}
-              </span>
             </div>
           </button>
         </div>
 
-        {/* Top-Right: Vizor Chocolate Currency Bar + Exact 5 Resources Strip */}
+        {/* Phones: sound toggle sits under the nameplate to keep the top row narrow */}
+        <button
+          type="button"
+          onPointerDown={stopCanvasBleed}
+          onClick={onToggleMute}
+          aria-label={muted ? 'Увімкнути звук' : 'Вимкнути звук'}
+          className="sm:!hidden pointer-events-auto absolute left-0 top-[4.2rem] hud-tool !w-9 !h-9"
+        >
+          <SpeakerIcon muted={muted} className="w-5 h-5" />
+        </button>
+
+        {/* Top-right: currency counters + resource strip */}
         <div
           onPointerDown={stopCanvasBleed}
-          className="pointer-events-auto flex flex-col items-end gap-1.5 max-w-[60vw] sm:max-w-none"
+          className="pointer-events-auto flex flex-col items-end gap-2.5 max-w-[60vw] sm:max-w-none"
         >
-          {/* Row 1: Coins & Rubies */}
-          <div className="flex items-center gap-1.5">
-            <div className="flex items-center gap-1.5 pl-1.5 pr-3 py-1 rounded-full bg-gradient-to-b from-[#663f22] via-[#452712] to-[#2c1708] border-2 border-[#d49d46] shadow-[0_4px_10px_rgba(18,8,2,0.65),inset_0_1px_0_rgba(255,226,158,0.35)]">
-              <CoinIcon className="w-5 h-5 sm:w-6 sm:h-6 shrink-0 drop-shadow" />
-              <span
-                data-testid="hud-coins"
-                className="text-[#fff3c2] font-black text-xs sm:text-sm tabular-nums drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+          <div className="flex flex-wrap justify-end items-center gap-x-4 gap-y-2.5 sm:gap-5">
+            <div className="hud-counter min-w-[86px] sm:min-w-[116px]">
+              <span data-fly-target="coins" className="hud-counter-icon">
+                <CoinIcon className="w-full h-full" />
+              </span>
+              <span data-testid="hud-coins" className="flex-1 text-right text-sm sm:text-lg">
+                {shownCoins}
+              </span>
+              <button
+                type="button"
+                className="hud-plus"
+                title="Заробити монети на ринку"
+                onClick={() => onOpenModal('shop')}
               >
-                {state.coins}
+                +
+              </button>
+            </div>
+
+            <div className="hud-counter min-w-[66px] sm:min-w-[96px]">
+              <span data-fly-target="rubies" className="hud-counter-icon">
+                <RubyIcon className="w-full h-full" />
+              </span>
+              <span data-testid="hud-rubies" className="flex-1 text-right text-sm sm:text-lg">
+                {shownRubies}
               </span>
             </div>
 
-            <div className="flex items-center gap-1.5 pl-1.5 pr-3 py-1 rounded-full bg-gradient-to-b from-[#663f22] via-[#452712] to-[#2c1708] border-2 border-[#d49d46] shadow-[0_4px_10px_rgba(18,8,2,0.65),inset_0_1px_0_rgba(255,226,158,0.35)]">
-              <RubyIcon className="w-5 h-5 sm:w-6 sm:h-6 shrink-0 drop-shadow" />
-              <span
-                data-testid="hud-rubies"
-                className="text-[#ffd6e6] font-black text-xs sm:text-sm tabular-nums drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
-              >
-                {state.rubies}
-              </span>
-            </div>
+            <button
+              type="button"
+              onClick={onToggleMute}
+              title={muted ? 'Увімкнути звук' : 'Вимкнути звук'}
+              aria-label={muted ? 'Увімкнути звук' : 'Вимкнути звук'}
+              className="hud-tool !hidden sm:!flex !w-11 !h-11"
+            >
+              <SpeakerIcon muted={muted} className="w-6 h-6 sm:w-7 sm:h-7" />
+            </button>
           </div>
 
-          {/* Row 2: Stocked Resources Strip (shows ONLY resources currently in Storage > 0 with matching Storage 3D icons) */}
+          {/* Stocked resources strip (each chip is also a landing spot for flying resource icons) */}
           {(() => {
             const stockedResources = RESOURCE_ORDER.filter((key) => (state.resources[key] ?? 0) > 0);
             if (stockedResources.length === 0) return null;
@@ -282,10 +314,7 @@ export function GameHud({
               wheat: 'hud-wheat',
             } as const;
             return (
-              <div
-                data-testid="hud-resources-bar"
-                className="flex flex-wrap justify-end items-center gap-1.5 px-2 py-1 rounded-2xl bg-gradient-to-b from-[#54331a]/95 to-[#2c1708]/95 border-2 border-[#c79142] shadow-[0_4px_12px_rgba(15,7,2,0.65),inset_0_1px_0_rgba(255,224,156,0.28)]"
-              >
+              <div data-testid="hud-resources-bar" className="flex flex-wrap justify-end items-center gap-1.5">
                 {stockedResources.map((key) => {
                   const meta = RESOURCE_META[key];
                   const count = state.resources[key] ?? 0;
@@ -295,14 +324,14 @@ export function GameHud({
                       type="button"
                       onClick={() => onOpenModal('storage')}
                       title={`${meta.name}: ${count} шт. (Склад)`}
-                      className="flex items-center gap-1 pr-1.5 pl-0.5 py-0.5 rounded-full bg-[#241206]/85 border border-[#8f632b] hover:border-[#f0bf63] transition-colors cursor-pointer"
+                      className="flex items-center gap-0.5 pl-0.5 pr-2 h-8 rounded-full bg-gradient-to-b from-[#fffdf5] to-[#f1dfb8] border-[2.5px] border-[#5a300b] shadow-[0_2px_0_#5a300b] cursor-pointer transition-transform hover:-translate-y-0.5"
                     >
-                      <span className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-[#efe0be] border border-[#c79f60] flex items-center justify-center overflow-hidden shrink-0">
-                        <ResourceIllustration resourceKey={key} className="w-5 h-5 sm:w-6 sm:h-6" />
+                      <span data-fly-target={key} className="w-7 h-7 flex items-center justify-center shrink-0">
+                        <ResourceIllustration resourceKey={key} className="w-7 h-7" />
                       </span>
                       <span
                         data-testid={testIdMap[key]}
-                        className="text-[#fff3d1] font-extrabold text-[11px] sm:text-xs tabular-nums leading-none drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]"
+                        className="text-[#4a2507] font-black text-xs sm:text-sm tabular-nums leading-none"
                       >
                         {count}
                       </span>
@@ -319,8 +348,8 @@ export function GameHud({
           CENTER TOAST BANNER
          ======================================================================== */}
       {toast && (
-        <div className="absolute top-24 left-1/2 -translate-x-1/2 z-20 max-w-[90vw]">
-          <div className="px-4 py-1.5 rounded-full bg-gradient-to-b from-[#4f2f17] to-[#2e190a] border-2 border-[#e3ad4f] text-[#fff6dc] font-extrabold text-xs sm:text-sm text-center shadow-[0_6px_18px_rgba(0,0,0,0.65)]">
+        <div key={toast} className="absolute top-[5.5rem] left-1/2 z-20 max-w-[90vw] toast-drop">
+          <div className="px-5 py-2 rounded-2xl bg-gradient-to-b from-[#fffdf5] to-[#f4e2bb] border-[3px] border-[#5a300b] shadow-[0_4px_0_#5a300b,0_10px_18px_rgba(0,0,0,0.35)] text-[#4a2507] font-extrabold text-xs sm:text-sm text-center">
             {toast}
           </div>
         </div>
@@ -332,9 +361,9 @@ export function GameHud({
       {buildModeKind && (
         <div
           onPointerDown={stopCanvasBleed}
-          className="pointer-events-auto absolute bottom-24 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-gradient-to-b from-[#663f22] to-[#3b210e] border-2 border-[#e0ab52] shadow-[0_8px_22px_rgba(0,0,0,0.72)]"
+          className="pointer-events-auto absolute bottom-28 left-1/2 z-20 flex items-center gap-2.5 pl-4 pr-2 py-2 rounded-full bg-gradient-to-b from-[#fffdf5] to-[#f4e2bb] border-[3px] border-[#5a300b] shadow-[0_4px_0_#5a300b,0_12px_22px_rgba(0,0,0,0.35)] slide-up-in"
         >
-          <span className="text-[#fff6dc] font-extrabold text-xs sm:text-sm whitespace-nowrap">
+          <span className="text-[#4a2507] font-black text-xs sm:text-sm whitespace-nowrap">
             {buildModeSource === 'move'
               ? 'Переміщення:'
               : buildModeSource === 'stored'
@@ -345,15 +374,15 @@ export function GameHud({
           <button
             type="button"
             onClick={onRotateBuild}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-gradient-to-b from-[#54ccf5] to-[#1e88b8] border border-[#b2ecff] text-white font-extrabold text-xs cursor-pointer hover:brightness-110 active:scale-95"
+            className="jelly jelly-blue px-3.5 py-1.5 text-xs sm:text-sm"
           >
-            <RotateCw className="w-3.5 h-3.5" />
+            <RotateCw className="w-4 h-4" strokeWidth={3} />
             Повернути
           </button>
           <button
             type="button"
             onClick={onCancelBuild}
-            className="px-2.5 py-1 rounded-xl bg-gradient-to-b from-[#d9483b] to-[#94241b] border border-[#ffb1a8] text-white font-extrabold text-xs cursor-pointer hover:brightness-110 active:scale-95"
+            className="jelly jelly-red px-3.5 py-1.5 text-xs sm:text-sm"
           >
             Скасувати
           </button>
@@ -366,9 +395,9 @@ export function GameHud({
       {!buildModeKind && activeTool !== 'none' && (
         <div
           onPointerDown={stopCanvasBleed}
-          className="pointer-events-auto absolute bottom-24 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5 px-4 py-2 rounded-2xl bg-gradient-to-b from-[#663f22] to-[#3a200d] border-2 border-[#e3b057] shadow-[0_8px_22px_rgba(0,0,0,0.7)]"
+          className="pointer-events-auto absolute bottom-28 left-1/2 z-20 flex items-center gap-2.5 pl-4 pr-2 py-2 max-w-[92vw] rounded-full bg-gradient-to-b from-[#fffdf5] to-[#f4e2bb] border-[3px] border-[#5a300b] shadow-[0_4px_0_#5a300b,0_12px_22px_rgba(0,0,0,0.35)] slide-up-in"
         >
-          <span className="text-[#fff5d8] font-extrabold text-xs sm:text-sm">
+          <span className="text-[#4a2507] font-black text-xs sm:text-sm">
             {activeTool === 'dig' && 'Вскопка: натисніть на вільну землю, щоб створити грядку (20 монет, 1 дерево)'}
             {activeTool === 'move' && 'Переміщення: оберіть станцію або грядку на острові'}
             {activeTool === 'sell' && 'Продаж: оберіть станцію або грядку, щоб продати'}
@@ -377,10 +406,10 @@ export function GameHud({
           <button
             type="button"
             onClick={() => onSelectTool('none')}
-            className="p-1 rounded-full bg-[#241307] border border-[#c99240] text-[#ffe8b5] hover:brightness-125 cursor-pointer"
+            className="close-x !w-8 !h-8 shrink-0"
             aria-label="Вимкнути інструмент"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-4 h-4" strokeWidth={4} />
           </button>
         </div>
       )}
@@ -394,10 +423,10 @@ export function GameHud({
           data-testid="station-queue-card"
           onPointerDown={stopCanvasBleed}
           onClick={stopCanvasBleed}
-          className="pointer-events-auto absolute bottom-22 sm:bottom-24 left-1/2 -translate-x-1/2 z-20 w-[min(94vw,430px)] rounded-3xl bg-gradient-to-b from-[#7a4b26] via-[#593317] to-[#3b200d] p-2 border-[3px] border-[#e3ad4f] shadow-[0_14px_34px_rgba(12,5,1,0.82)]"
+          className="pointer-events-auto absolute bottom-28 left-1/2 z-20 w-[min(94vw,440px)] wood-frame wood-frame-sm slide-up-in"
         >
           {/* Inner Warm Vizor Parchment Panel */}
-          <div className="rounded-2xl bg-gradient-to-b from-[#fbf1d9] to-[#ecdab2] border-2 border-[#b58746] p-3 text-[#3b210d]">
+          <div className="parchment p-3">
             {/* Header Row */}
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#d4b681]">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -420,10 +449,10 @@ export function GameHud({
                 type="button"
                 data-testid="station-window-close"
                 onClick={onCloseStationFocus}
-                className="w-8 h-8 rounded-full bg-gradient-to-b from-[#e05246] to-[#a1251b] border-2 border-[#ffc9c2] text-white flex items-center justify-center shadow cursor-pointer hover:brightness-110 active:scale-95 shrink-0"
+                className="close-x !w-9 !h-9 shrink-0"
                 aria-label="Закрити вікно ділянки"
               >
-                <X className="w-4 h-4 stroke-[3]" />
+                <X className="w-5 h-5" strokeWidth={4} />
               </button>
             </div>
 
@@ -505,7 +534,7 @@ export function GameHud({
                   type="button"
                   data-testid="station-collect-btn"
                   onClick={() => onCollectStation(focusedStation.id)}
-                  className="flex-1 min-w-[160px] flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-b from-[#6fe342] via-[#47b821] to-[#2e8712] border-2 border-[#c8ffab] text-white font-black text-xs sm:text-sm shadow-[0_4px_10px_rgba(25,74,10,0.45)] cursor-pointer hover:brightness-110 active:scale-95"
+                  className="jelly jelly-green flex-1 min-w-[160px] px-4 py-2 text-sm"
                 >
                   <Package className="w-4 h-4" />
                   Зібрати ({focusedStored.length}/{STATION_MAX_CAPACITY})
@@ -524,7 +553,7 @@ export function GameHud({
                 <button
                   type="button"
                   onClick={() => onSpeedUpWorker(focusedStation.id)}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-b from-[#ff6ca2] to-[#c7265e] border-2 border-[#ffc2d8] text-white font-black text-xs shadow cursor-pointer hover:brightness-110 active:scale-95"
+                  className="jelly jelly-pink px-3.5 py-2 text-xs sm:text-sm"
                 >
                   <Clock className="w-3.5 h-3.5" />
                   <span className="tabular-nums">{formatDurationMmSs(focusedRemainingMs)}</span>
@@ -563,9 +592,9 @@ export function GameHud({
           data-testid="worker-timer-card"
           onPointerDown={stopCanvasBleed}
           onClick={stopCanvasBleed}
-          className="pointer-events-auto absolute bottom-24 left-1/2 -translate-x-1/2 z-20 w-[min(92vw,340px)] rounded-3xl bg-gradient-to-b from-[#784925] to-[#3c210d] p-2 border-[3px] border-[#e3ad4f] shadow-[0_12px_28px_rgba(0,0,0,0.78)]"
+          className="pointer-events-auto absolute bottom-28 left-1/2 z-20 w-[min(92vw,350px)] wood-frame wood-frame-sm slide-up-in"
         >
-          <div className="rounded-2xl bg-gradient-to-b from-[#fbf1d9] to-[#ecdab2] border-2 border-[#b58746] p-3 text-[#3b210d]">
+          <div className="parchment p-3">
             <div className="flex items-center justify-between gap-2">
               <div className="font-black text-sm">
                 {selectedWorkerStation.kind === 'lumberjack_hut' ? 'Лісоруб' : 'Каменяр'}
@@ -573,9 +602,9 @@ export function GameHud({
               <button
                 type="button"
                 onClick={onCloseWorkerTimer}
-                className="w-7 h-7 rounded-full bg-gradient-to-b from-[#e05246] to-[#a1251b] border border-[#ffc9c2] text-white flex items-center justify-center cursor-pointer"
+                className="close-x !w-9 !h-9 shrink-0"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-5 h-5" strokeWidth={4} />
               </button>
             </div>
 
@@ -588,7 +617,7 @@ export function GameHud({
                 <button
                   type="button"
                   onClick={() => onCollectStation(selectedWorkerStation.id)}
-                  className="w-full py-2 rounded-xl bg-gradient-to-b from-[#6fe342] to-[#2e8712] border-2 border-[#c8ffab] text-white font-black text-xs cursor-pointer"
+                  className="jelly jelly-green w-full py-2 text-sm"
                 >
                   Зібрати ресурси ({workerStoredCount}/{STATION_MAX_CAPACITY})
                 </button>
@@ -605,7 +634,7 @@ export function GameHud({
                 <button
                   type="button"
                   onClick={() => onSpeedUpWorker(selectedWorkerStation.id)}
-                  className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-b from-[#ff6ca2] to-[#c7265e] border border-[#ffc2d8] text-white font-black text-xs cursor-pointer hover:brightness-110"
+                  className="jelly jelly-pink px-3.5 py-1.5 text-sm"
                 >
                   <RubyIcon className="w-3.5 h-3.5" />1
                 </button>
@@ -626,9 +655,9 @@ export function GameHud({
         <div
           onPointerDown={stopCanvasBleed}
           onClick={stopCanvasBleed}
-          className="pointer-events-auto absolute bottom-24 left-1/2 -translate-x-1/2 z-20 w-[min(92vw,320px)] rounded-3xl bg-gradient-to-b from-[#784925] to-[#3c210d] p-2 border-[3px] border-[#e3ad4f] shadow-[0_12px_28px_rgba(0,0,0,0.78)]"
+          className="pointer-events-auto absolute bottom-28 left-1/2 z-20 w-[min(92vw,330px)] wood-frame wood-frame-sm slide-up-in"
         >
-          <div className="rounded-2xl bg-gradient-to-b from-[#fbf1d9] to-[#ecdab2] border-2 border-[#b58746] p-3 text-[#3b210d]">
+          <div className="parchment p-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <ResourceIllustration resourceKey="wheat" className="w-6 h-6 shrink-0" />
@@ -637,14 +666,14 @@ export function GameHud({
               <button
                 type="button"
                 onClick={onCloseGrowingPlot}
-                className="w-7 h-7 rounded-full bg-gradient-to-b from-[#e05246] to-[#a1251b] border border-[#ffc9c2] text-white flex items-center justify-center cursor-pointer"
+                className="close-x !w-9 !h-9 shrink-0"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-5 h-5" strokeWidth={4} />
               </button>
             </div>
-            <div className="mt-2 h-2.5 rounded-full bg-[#d9c193] border border-[#ad864c] overflow-hidden">
+            <div className="mt-2 xp-bar !h-4">
               <div
-                className="h-full bg-gradient-to-r from-[#f7ca3e] to-[#68c732]"
+                className="xp-bar-fill !bg-[linear-gradient(180deg,rgba(255,255,255,0.55)_0%,rgba(255,255,255,0)_50%),linear-gradient(90deg,#ffd23f,#7bd43a)]"
                 style={{ width: `${Math.round(getCropProgress(growingPlot, now) * 100)}%` }}
               />
             </div>
@@ -663,7 +692,7 @@ export function GameHud({
               <button
                 type="button"
                 onClick={() => onSpeedUpCrop(growingPlot.id)}
-                className="flex items-center gap-1 px-3 py-1 rounded-xl bg-gradient-to-b from-[#ff6ca2] to-[#c7265e] border border-[#ffc2d8] text-white font-black text-xs cursor-pointer"
+                className="jelly jelly-pink px-3.5 py-1.5 text-xs sm:text-sm"
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 Прискорити (1 <RubyIcon className="w-3.5 h-3.5 inline" />)
@@ -680,20 +709,20 @@ export function GameHud({
         <div
           onPointerDown={stopCanvasBleed}
           onClick={stopCanvasBleed}
-          className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-[#140a03]/45 p-4"
+          className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-[#1a0d03]/45 p-4 fade-in"
         >
-          <div className="w-full max-w-sm rounded-3xl bg-gradient-to-b from-[#7d4d27] via-[#5c3518] to-[#3b200d] p-2.5 border-[3px] border-[#e6b355] shadow-[0_18px_48px_rgba(0,0,0,0.85)]">
-            <div className="rounded-2xl bg-gradient-to-b from-[#fcf3dc] to-[#eedbb4] border-2 border-[#ba8c49] p-4 text-[#3b210d]">
-              <div className="flex items-center justify-between pb-2.5 border-b border-[#d4b681]">
-                <h3 className="font-black text-base tracking-wide text-[#3b210d]">
-                  Посів культури
-                </h3>
+          <div className="relative w-full max-w-sm wood-frame !pt-9 pop-in">
+            <div className="absolute -top-6 left-1/2 -translate-x-1/2 ribbon ribbon-green">
+              <h3 className="toon-text text-lg sm:text-xl whitespace-nowrap">Посів культури</h3>
+            </div>
+            <div className="parchment p-4">
+              <div className="absolute -top-4 -right-4 z-10">
                 <button
                   type="button"
                   onClick={onCloseSeedPicker}
-                  className="w-8 h-8 rounded-full bg-gradient-to-b from-[#e05246] to-[#a1251b] border-2 border-[#ffc9c2] text-white flex items-center justify-center cursor-pointer"
+                  className="close-x !w-9 !h-9 shrink-0"
                 >
-                  <X className="w-4 h-4 stroke-[3]" />
+                  <X className="w-5 h-5" strokeWidth={4} />
                 </button>
               </div>
 
@@ -703,10 +732,10 @@ export function GameHud({
                   return (
                     <div
                       key={crop.id}
-                      className="flex items-center justify-between gap-3 p-2.5 rounded-2xl bg-[#fff8e8] border-2 border-[#cfa96e] shadow-sm"
+                      className="farm-card flex items-center justify-between gap-3 p-2.5"
                     >
                       <div className="flex items-center gap-3">
-                        <div className="w-14 h-14 rounded-xl bg-[#ebd7ad] border border-[#c29758] flex items-center justify-center shrink-0">
+                        <div className="farm-card-art w-16 h-16 flex items-center justify-center shrink-0">
                           <CropIllustration cropId={crop.id} className="w-13 h-13" />
                         </div>
                         <div>
@@ -724,11 +753,7 @@ export function GameHud({
                         type="button"
                         disabled={!canAfford}
                         onClick={() => onPlantSeedFromShop(seedPickerPlotId, crop.id)}
-                        className={`px-3.5 py-2 rounded-xl font-black text-xs border-2 shadow transition-all ${
-                          canAfford
-                            ? 'bg-gradient-to-b from-[#6fe342] via-[#47b821] to-[#2e8712] border-[#c8ffab] text-white cursor-pointer hover:brightness-110 active:scale-95'
-                            : 'bg-[#cbbba0] border-[#a8987d] text-[#6e604b] cursor-not-allowed'
-                        }`}
+                        className="jelly jelly-green px-4 py-2 text-sm"
                       >
                         Посіяти
                       </button>
@@ -742,16 +767,16 @@ export function GameHud({
       )}
 
       {/* ========================================================================
-          BOTTOM-LEFT: VIZOR ICON-ONLY DARK TOOL MEDALLIONS + FULTER ADMIN/ZIP
+          BOTTOM-LEFT: round tool buttons (dig / move / sell / store) + admin
          ======================================================================== */}
       <div
         onPointerDown={stopCanvasBleed}
-        className="pointer-events-auto absolute bottom-2.5 left-2.5 flex flex-col-reverse sm:flex-row items-start sm:items-end gap-1.5 sm:gap-2"
+        className="pointer-events-auto absolute bottom-3 left-3 flex flex-col-reverse sm:flex-row items-start sm:items-end gap-2 sm:gap-3"
       >
-        <div className="flex items-end gap-1.5 sm:gap-2">
+        <div className="flex flex-col sm:flex-row items-center sm:items-end gap-2 sm:gap-2.5 px-1.5 py-2 sm:px-2 rounded-[26px] bg-[#4a2508]/35 border-[3px] border-[#4a2508]/30">
           {(
             [
-              { id: 'dig', label: 'Вскопка землі (грядка)', Icon: ToolDigShovelIcon },
+              { id: 'dig', label: 'Вскопати грядку', Icon: ToolDigShovelIcon },
               { id: 'move', label: 'Перемістити', Icon: ToolMoveArrowsIcon },
               { id: 'sell', label: 'Продати', Icon: ToolSellCoinsIcon },
               { id: 'store', label: 'На склад', Icon: ToolStoreCrateIcon },
@@ -766,30 +791,25 @@ export function GameHud({
                 aria-label={label}
                 title={label}
                 onClick={() => onSelectTool(active ? 'none' : id)}
-                className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center transition-all cursor-pointer active:scale-90 ${
-                  active
-                    ? 'bg-gradient-to-b from-[#ffe266] to-[#d98714] border-[2.5px] border-[#fff8cc] shadow-[0_0_16px_rgba(255,216,74,0.85),0_4px_10px_rgba(0,0,0,0.7)] -translate-y-1'
-                    : 'bg-gradient-to-b from-[#543219] via-[#381f0d] to-[#211105] border-2 border-[#c79142] shadow-[0_4px_10px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,220,158,0.28)] hover:brightness-115'
-                }`}
+                className={`hud-tool !w-11 !h-11 sm:!w-[3.3rem] sm:!h-[3.3rem] ${active ? 'hud-tool-active' : ''}`}
               >
-                <Icon className="w-6 h-6 sm:w-8 sm:h-8 drop-shadow-[0_2px_2px_rgba(0,0,0,0.65)]" />
+                <Icon className="w-7 h-7 sm:w-9 sm:h-9 drop-shadow-[0_2px_0_rgba(60,30,5,0.5)]" />
               </button>
             );
           })}
         </div>
 
-        {/* Exclusive Fulter Admin & GitHub ZIP Buttons (stacked above tools on mobile so zero overlap with РИНОК/СКЛАД!) */}
         {isAdmin && (
-          <div className="flex items-end gap-1.5 sm:ml-0.5 sm:pl-1.5 sm:border-l sm:border-[#d49d46]/50">
+          <div className="flex items-end gap-2">
             <button
               type="button"
               data-testid="hud-admin-btn"
               title="Адмін-панель (Fulter)"
               onClick={() => onOpenModal('admin')}
-              className="flex flex-col items-center justify-center w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-gradient-to-b from-[#9c32d9] to-[#561582] border-2 border-[#f2c4ff] text-white shadow-[0_4px_12px_rgba(40,6,64,0.75)] hover:brightness-115 active:scale-95 cursor-pointer"
+              className="jelly jelly-purple !w-11 !h-11 sm:!w-12 sm:!h-12 flex-col !gap-0 text-[8px]"
             >
-              <Shield className="w-4 h-4 sm:w-5 sm:h-5" />
-              <span className="text-[7px] sm:text-[8px] font-black leading-none tracking-tight mt-0.5">АДМІН</span>
+              <Shield className="w-5 h-5" strokeWidth={3} />
+              <span className="leading-none">АДМІН</span>
             </button>
 
             <button
@@ -798,48 +818,42 @@ export function GameHud({
               disabled={exportingZip}
               title="Завантажити GitHub ZIP архів (тільки Fulter)"
               onClick={onExportZip}
-              className="flex flex-col items-center justify-center w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-gradient-to-b from-[#543219] to-[#261407] border-2 border-[#e3ad4f] text-[#ffe9b5] shadow-[0_4px_12px_rgba(0,0,0,0.7)] hover:brightness-115 active:scale-95 cursor-pointer disabled:opacity-60"
+              className="hud-tool !w-11 !h-11 sm:!w-12 sm:!h-12"
             >
-              <ZipArchiveIcon className="w-6 h-6 sm:w-7 sm:h-7" />
+              <ZipArchiveIcon className="w-7 h-7 sm:w-8 sm:h-8" />
             </button>
           </div>
         )}
       </div>
 
       {/* ========================================================================
-          BOTTOM-RIGHT: AUTHENTIC VIZOR SCULPTED ARCHED "РИНОК" & "СКЛАД" BUTTONS
+          BOTTOM-RIGHT: big round "Ринок" & "Склад" buttons
          ======================================================================== */}
       <div
         onPointerDown={stopCanvasBleed}
-        className="pointer-events-auto absolute bottom-2.5 right-2.5 flex items-end gap-2 sm:gap-2.5"
+        className="pointer-events-auto absolute bottom-6 right-4 sm:right-6 flex items-end gap-5 sm:gap-7"
       >
         <button
           type="button"
           data-testid="hud-market-btn"
           onClick={() => onOpenModal('shop')}
-          className="relative group flex flex-col items-center justify-end min-w-[78px] sm:min-w-[92px] h-14 sm:h-16 px-3 pb-2 rounded-t-[26px] rounded-b-2xl bg-gradient-to-b from-[#c7ccd1] via-[#8c949c] to-[#565d63] border-[2.5px] border-[#292d30] shadow-[0_6px_14px_rgba(0,0,0,0.72),inset_0_2px_0_rgba(255,255,255,0.6)] hover:brightness-110 active:translate-y-0.5 transition-all cursor-pointer"
+          className="hud-round group !w-16 !h-16 sm:!w-[4.6rem] sm:!h-[4.6rem]"
+          aria-label="Ринок"
         >
-          <ShovelMarketIcon className="w-8 h-8 sm:w-9 sm:h-9 -mt-5 drop-shadow-[0_3px_4px_rgba(0,0,0,0.65)] group-hover:scale-105 transition-transform" />
-          <span className="font-black text-[11px] sm:text-xs tracking-wider text-white drop-shadow-[0_2px_1px_rgba(0,0,0,0.95)]">
-            РИНОК
-          </span>
+          <MarketStallIcon className="w-11 h-11 sm:w-[3.3rem] sm:h-[3.3rem] -mt-1 group-hover:rotate-[-6deg] transition-transform" />
+          <span className="hud-round-label toon-text-sm text-xs sm:text-sm">Ринок</span>
         </button>
 
         <button
           type="button"
           data-testid="hud-storage-btn"
           onClick={() => onOpenModal('storage')}
-          className="relative group flex flex-col items-center justify-end min-w-[78px] sm:min-w-[92px] h-14 sm:h-16 px-3 pb-2 rounded-t-[26px] rounded-b-2xl bg-gradient-to-b from-[#c7ccd1] via-[#8c949c] to-[#565d63] border-[2.5px] border-[#292d30] shadow-[0_6px_14px_rgba(0,0,0,0.72),inset_0_2px_0_rgba(255,255,255,0.6)] hover:brightness-110 active:translate-y-0.5 transition-all cursor-pointer"
+          className="hud-round group !w-16 !h-16 sm:!w-[4.6rem] sm:!h-[4.6rem]"
+          aria-label="Склад"
         >
-          <StorageArrowIcon className="w-8 h-8 sm:w-9 sm:h-9 -mt-5 drop-shadow-[0_3px_4px_rgba(0,0,0,0.65)] group-hover:scale-105 transition-transform" />
-          <span className="font-black text-[11px] sm:text-xs tracking-wider text-white drop-shadow-[0_2px_1px_rgba(0,0,0,0.95)]">
-            СКЛАД
-          </span>
-          {storedBuildingsTotal > 0 && (
-            <span className="absolute -top-2 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-gradient-to-b from-[#ff7a2b] to-[#c93a0e] border-2 border-[#fff0c7] text-white font-black text-[10px] flex items-center justify-center shadow">
-              {storedBuildingsTotal}
-            </span>
-          )}
+          <BarnIcon className="w-11 h-11 sm:w-[3.3rem] sm:h-[3.3rem] -mt-1 group-hover:rotate-[6deg] transition-transform" />
+          <span className="hud-round-label toon-text-sm text-xs sm:text-sm">Склад</span>
+          {storedBuildingsTotal > 0 && <span className="badge-bubble">{storedBuildingsTotal}</span>}
         </button>
       </div>
     </div>

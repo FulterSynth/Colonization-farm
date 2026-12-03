@@ -66,10 +66,10 @@ export function Modals({
 
   const title =
     modal === 'shop'
-      ? 'РИНОК ОСТРОВА'
+      ? 'Ринок'
       : modal === 'storage'
-        ? 'СКЛАД КОЛОНІЇ'
-        : 'АДМІН-ПАНЕЛЬ FULTER';
+        ? 'Склад'
+        : 'Адмін-панель';
 
   const filteredBuildings = BUILDINGS.filter((b) =>
     shopCat === 'all' ? true : b.category === shopCat,
@@ -84,66 +84,50 @@ export function Modals({
       data-testid={`modal-${modal}`}
       onPointerDown={stopBg}
       onClick={onClose}
-      className="fixed inset-0 z-30 flex items-center justify-center bg-[#140a03]/60 p-3 sm:p-5 select-none"
+      className="fixed inset-0 z-30 flex items-center justify-center bg-[#1a0d03]/55 p-4 sm:p-6 select-none fade-in"
     >
-      {/* Authentic Vizor Carved Wooden Board Frame */}
+      {/* Wooden window with a ribbon title */}
       <div
         onClick={stopBg}
-        className="relative w-full max-w-2xl max-h-[86vh] flex flex-col rounded-[28px] bg-gradient-to-b from-[#825128] via-[#5e3718] to-[#3d210d] p-2.5 sm:p-3 border-[3.5px] border-[#e6b355] shadow-[0_20px_54px_rgba(0,0,0,0.85),inset_0_2px_0_rgba(255,229,168,0.4)]"
+        className="relative w-full max-w-2xl max-h-[84vh] mt-8 flex flex-col wood-frame !pt-10 pop-in"
       >
-        {/* Golden Corner Rivets */}
-        <span className="pointer-events-none absolute top-2 left-2 w-2.5 h-2.5 rounded-full bg-gradient-to-b from-[#fff2a8] to-[#b57314] border border-[#3d2007]" />
-        <span className="pointer-events-none absolute top-2 right-2 w-2.5 h-2.5 rounded-full bg-gradient-to-b from-[#fff2a8] to-[#b57314] border border-[#3d2007]" />
-        <span className="pointer-events-none absolute bottom-2 left-2 w-2.5 h-2.5 rounded-full bg-gradient-to-b from-[#fff2a8] to-[#b57314] border border-[#3d2007]" />
-        <span className="pointer-events-none absolute bottom-2 right-2 w-2.5 h-2.5 rounded-full bg-gradient-to-b from-[#fff2a8] to-[#b57314] border border-[#3d2007]" />
-
-        {/* Rolled Parchment Header Ribbon */}
-        <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-t-2xl bg-gradient-to-b from-[#593317] to-[#3a1f0c] border-b-2 border-[#d49f48]">
-          <div className="flex items-center gap-2">
-            {modal === 'admin' && <Crown className="w-5 h-5 text-[#ffd94a]" />}
-            <h2 className="font-black text-base sm:text-lg tracking-wider text-[#fff4d4] drop-shadow-[0_2px_2px_rgba(0,0,0,0.85)]">
-              {title}
-            </h2>
-          </div>
-
-          <button
-            type="button"
-            data-testid="modal-close-btn"
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-gradient-to-b from-[#eb564b] to-[#a62319] border-2 border-[#ffc9c2] text-white flex items-center justify-center shadow cursor-pointer hover:brightness-110 active:scale-95"
-            aria-label="Закрити вікно"
-          >
-            <X className="w-4 h-4 stroke-[3]" />
-          </button>
+        <div
+          className={`absolute -top-7 left-1/2 -translate-x-1/2 z-10 ribbon ${
+            modal === 'shop' ? 'ribbon-green' : modal === 'storage' ? 'ribbon-blue' : 'ribbon-purple'
+          }`}
+        >
+          {modal === 'admin' && <Crown className="w-6 h-6 text-[#ffe14d] drop-shadow-[0_2px_0_#36095e]" />}
+          <h2 className="toon-text text-xl sm:text-2xl whitespace-nowrap">{title}</h2>
         </div>
 
-        {/* Inner Warm Vizor Parchment Scroll Body */}
-        <div className="flex-1 overflow-y-auto rounded-b-2xl bg-gradient-to-b from-[#fcf3dc] via-[#f5e7c4] to-[#ead6ab] border-x-2 border-b-2 border-[#b58746] p-3 sm:p-4 text-[#3b210d]">
+        <button
+          type="button"
+          data-testid="modal-close-btn"
+          onClick={onClose}
+          className="close-x absolute -top-4 -right-4 z-10"
+          aria-label="Закрити вікно"
+        >
+          <X className="w-6 h-6" strokeWidth={4} />
+        </button>
+
+        <div className="flex-1 overflow-y-auto colony-scroll parchment p-3 sm:p-4">
           {/* ==================== MARKET (РИНОК) ==================== */}
           {modal === 'shop' && (
             <div>
               {/* Top Tabs: Buy / Sell */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#d4b681]">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b-2 border-dashed border-[#d9b47a]">
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setShopTab('buy')}
-                    className={`px-4 py-1.5 rounded-full font-black text-xs sm:text-sm border-2 transition-all cursor-pointer ${
-                      shopTab === 'buy'
-                        ? 'bg-gradient-to-b from-[#6fe342] to-[#369916] border-[#cfffb5] text-white shadow'
-                        : 'bg-[#e8d4ab] border-[#bf9a5c] text-[#5c3916] hover:bg-[#dec594]'
-                    }`}
+                    className={`tab-wood ${shopTab === 'buy' ? 'tab-wood-active' : ''}`}
                   >
                     Купити
                   </button>
                   <button
                     type="button"
                     onClick={() => setShopTab('sell')}
-                    className={`px-4 py-1.5 rounded-full font-black text-xs sm:text-sm border-2 transition-all cursor-pointer ${
-                      shopTab === 'sell'
-                        ? 'bg-gradient-to-b from-[#ffca38] to-[#cc7d0e] border-[#fff0b3] text-[#381b03] shadow'
-                        : 'bg-[#e8d4ab] border-[#bf9a5c] text-[#5c3916] hover:bg-[#dec594]'
-                    }`}
+                    className={`tab-wood ${shopTab === 'sell' ? 'tab-wood-active' : ''}`}
                   >
                     Продаж ресурсів
                   </button>
@@ -162,11 +146,7 @@ export function Modals({
                         key={cat.id}
                         type="button"
                         onClick={() => setShopCat(cat.id)}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold border transition-all cursor-pointer ${
-                          shopCat === cat.id
-                            ? 'bg-[#5c3618] border-[#d6a04a] text-[#fff4d4]'
-                            : 'bg-[#efe0be] border-[#c4a168] text-[#66411d]'
-                        }`}
+                        className={`tab-wood !px-3 !py-1 !text-xs ${shopCat === cat.id ? 'tab-wood-active' : ''}`}
                       >
                         {cat.label}
                       </button>
@@ -186,49 +166,39 @@ export function Modals({
                       <div
                         key={b.kind}
                         data-testid={`shop-item-${b.kind}`}
-                        className="flex flex-col justify-between rounded-2xl bg-[#fffaf0] border-2 border-[#cca568] p-3 shadow-[0_3px_10px_rgba(74,45,14,0.14)]"
+                        className="farm-card flex flex-col justify-between p-2.5"
                       >
                         <div>
-                          <div className="h-28 rounded-xl bg-gradient-to-b from-[#efe0be] to-[#e0c896] border border-[#c79f60] flex items-center justify-center overflow-hidden">
+                          <div className="farm-card-art h-28 flex items-center justify-center">
                             <BuildingIllustration kind={b.kind} className="w-24 h-24" />
                           </div>
-                          <h3 className="mt-2 font-black text-sm text-[#381d07]">{b.name}</h3>
+                          <h3 className="mt-2 font-black text-base text-[#4a2507] leading-tight">{b.name}</h3>
                           <p className="mt-0.5 text-[11px] font-semibold text-[#6e4a22] leading-snug">
                             {b.description}
                           </p>
                         </div>
 
-                        <div className="mt-3 pt-2 border-t border-[#e5d2aa]">
-                          <div className="flex flex-wrap items-center gap-2 text-xs font-black mb-2">
+                        <div className="mt-3">
+                          <div className="flex flex-wrap items-center gap-1.5 mb-2.5">
                             <span
-                              className={`flex items-center gap-0.5 ${
-                                state.coins >= b.costCoins ? 'text-[#8c540a]' : 'text-[#c22b23]'
-                              }`}
+                              className={`price-tag ${state.coins >= b.costCoins ? '' : 'price-tag-bad'}`}
                             >
-                              <CoinIcon className="w-4 h-4" />
+                              <CoinIcon className="w-5 h-5" />
                               {b.costCoins}
                             </span>
                             {b.costWood > 0 && (
                               <span
-                                className={`flex items-center gap-0.5 ${
-                                  state.resources.wood >= b.costWood
-                                    ? 'text-[#6e3f16]'
-                                    : 'text-[#c22b23]'
-                                }`}
+                                className={`price-tag ${state.resources.wood >= b.costWood ? '' : 'price-tag-bad'}`}
                               >
-                                <WoodIcon className="w-4 h-4" />
+                                <WoodIcon className="w-5 h-5" />
                                 {b.costWood}
                               </span>
                             )}
                             {b.costStone > 0 && (
                               <span
-                                className={`flex items-center gap-0.5 ${
-                                  state.resources.stone >= b.costStone
-                                    ? 'text-[#4c5963]'
-                                    : 'text-[#c22b23]'
-                                }`}
+                                className={`price-tag ${state.resources.stone >= b.costStone ? '' : 'price-tag-bad'}`}
                               >
-                                <StoneIcon className="w-4 h-4" />
+                                <StoneIcon className="w-5 h-5" />
                                 {b.costStone}
                               </span>
                             )}
@@ -238,13 +208,9 @@ export function Modals({
                             type="button"
                             disabled={!affordable}
                             onClick={() => onStartBuild(b.kind)}
-                            className={`w-full py-2 rounded-xl font-black text-xs border-2 transition-all ${
-                              affordable
-                                ? 'bg-gradient-to-b from-[#55ccf7] via-[#279cd1] to-[#1772a3] border-[#b5edff] text-white shadow cursor-pointer hover:brightness-110 active:scale-95'
-                                : 'bg-[#d4c4a8] border-[#b5a488] text-[#756650] cursor-not-allowed'
-                            }`}
+                            className="jelly jelly-green w-full py-2 text-sm"
                           >
-                            Купити ({b.sizeW}×{b.sizeD})
+                            Купити
                           </button>
                         </div>
                       </div>
@@ -259,14 +225,14 @@ export function Modals({
                     return (
                       <div
                         key={key}
-                        className="flex items-center justify-between gap-2.5 rounded-2xl bg-[#fffaf0] border-2 border-[#cca568] p-2.5"
+                        className="farm-card flex items-center justify-between gap-2.5 p-2.5"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-14 h-14 rounded-xl bg-[#efe0be] border border-[#c79f60] flex items-center justify-center shrink-0">
+                          <div className="farm-card-art w-16 h-16 flex items-center justify-center shrink-0">
                             <ResourceIllustration resourceKey={key} className="w-13 h-13" />
                           </div>
                           <div className="min-w-0">
-                            <div className="font-black text-sm text-[#381d07] truncate">
+                            <div className="font-black text-sm text-[#381d07] leading-tight">
                               {meta.name}
                             </div>
                             <div className="text-xs font-bold text-[#754f27]">
@@ -284,11 +250,7 @@ export function Modals({
                             type="button"
                             disabled={have < 1}
                             onClick={() => onSellResource(key, 1)}
-                            className={`px-3 py-1 rounded-lg font-black text-xs border ${
-                              have >= 1
-                                ? 'bg-gradient-to-b from-[#ffca38] to-[#cc7d0e] border-[#fff0b3] text-[#381b03] cursor-pointer hover:brightness-110'
-                                : 'bg-[#d4c4a8] border-[#b5a488] text-[#756650] cursor-not-allowed'
-                            }`}
+                            className="jelly jelly-orange px-3 py-1 text-xs"
                           >
                             Продати ×1
                           </button>
@@ -296,11 +258,7 @@ export function Modals({
                             type="button"
                             disabled={have < 1}
                             onClick={() => onSellResource(key, have)}
-                            className={`px-3 py-1 rounded-lg font-black text-[11px] border ${
-                              have >= 1
-                                ? 'bg-[#5c3618] border-[#d6a04a] text-[#fff4d4] cursor-pointer hover:brightness-115'
-                                : 'bg-[#d4c4a8] border-[#b5a488] text-[#756650] cursor-not-allowed'
-                            }`}
+                            className="jelly jelly-wood px-3 py-1 text-[11px]"
                           >
                             Все ({have * meta.sellValue})
                           </button>
@@ -316,26 +274,18 @@ export function Modals({
           {/* ==================== STORAGE (СКЛАД) ==================== */}
           {modal === 'storage' && (
             <div>
-              <div className="flex items-center gap-2 pb-3 border-b border-[#d4b681]">
+              <div className="flex items-center gap-2 pb-3 border-b-2 border-dashed border-[#d9b47a]">
                 <button
                   type="button"
                   onClick={() => setStorageTab('resources')}
-                  className={`px-4 py-1.5 rounded-full font-black text-xs sm:text-sm border-2 transition-all cursor-pointer ${
-                    storageTab === 'resources'
-                      ? 'bg-gradient-to-b from-[#6fe342] to-[#369916] border-[#cfffb5] text-white shadow'
-                      : 'bg-[#e8d4ab] border-[#bf9a5c] text-[#5c3916]'
-                  }`}
+                  className={`tab-wood ${storageTab === 'resources' ? 'tab-wood-active' : ''}`}
                 >
                   Ресурси (5)
                 </button>
                 <button
                   type="button"
                   onClick={() => setStorageTab('buildings')}
-                  className={`px-4 py-1.5 rounded-full font-black text-xs sm:text-sm border-2 transition-all cursor-pointer ${
-                    storageTab === 'buildings'
-                      ? 'bg-gradient-to-b from-[#55ccf7] to-[#1772a3] border-[#b5edff] text-white shadow'
-                      : 'bg-[#e8d4ab] border-[#bf9a5c] text-[#5c3916]'
-                  }`}
+                  className={`tab-wood ${storageTab === 'buildings' ? 'tab-wood-active' : ''}`}
                 >
                   Споруди ({storedBuildingEntries.reduce((a, [, q]) => a + q, 0)})
                 </button>
@@ -350,17 +300,17 @@ export function Modals({
                       <div
                         key={key}
                         data-testid={`storage-res-${key}`}
-                        className="flex items-center justify-between gap-2.5 rounded-2xl bg-[#fffaf0] border-2 border-[#cca568] p-2.5"
+                        className="farm-card flex items-center justify-between gap-2.5 p-2.5"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-14 h-14 rounded-xl bg-[#efe0be] border border-[#c79f60] flex items-center justify-center shrink-0">
+                          <div className="farm-card-art w-16 h-16 flex items-center justify-center shrink-0">
                             <ResourceIllustration resourceKey={key} className="w-13 h-13" />
                           </div>
                           <div className="min-w-0">
-                            <div className="font-black text-sm text-[#381d07] truncate">
+                            <div className="font-black text-sm text-[#381d07] leading-tight">
                               {meta.name}
                             </div>
-                            <div className="text-lg font-black text-[#4f2c0d] tabular-nums leading-tight">
+                            <div className="text-xl font-black text-[#4f2c0d] tabular-nums leading-tight whitespace-nowrap">
                               {have} шт.
                             </div>
                           </div>
@@ -370,20 +320,17 @@ export function Modals({
                           type="button"
                           disabled={have < 1}
                           onClick={() => onSellResource(key, 1)}
-                          className={`px-3 py-1.5 rounded-xl font-black text-xs border-2 shrink-0 ${
-                            have >= 1
-                              ? 'bg-gradient-to-b from-[#ffca38] to-[#cc7d0e] border-[#fff0b3] text-[#381b03] cursor-pointer hover:brightness-110'
-                              : 'bg-[#d4c4a8] border-[#b5a488] text-[#756650] cursor-not-allowed'
-                          }`}
+                          className="jelly jelly-orange px-3 py-1.5 text-xs shrink-0"
                         >
-                          +{meta.sellValue} монет
+                          Продати <CoinIcon className="w-4 h-4" />
+                          {meta.sellValue}
                         </button>
                       </div>
                     );
                   })}
                 </div>
               ) : storedBuildingEntries.length === 0 ? (
-                <div className="mt-4 py-8 text-center rounded-2xl bg-[#fffaf0] border-2 border-dashed border-[#cca568] text-sm font-bold text-[#754f27]">
+                <div className="mt-4 py-8 px-4 text-center rounded-2xl bg-white/60 border-[3px] border-dashed border-[#d9b47a] text-sm font-bold text-[#754f27]">
                   На складі поки немає схованих споруд. Використайте іконку «На склад» знизу ліворуч!
                 </div>
               ) : (
@@ -394,10 +341,10 @@ export function Modals({
                     return (
                       <div
                         key={kind}
-                        className="flex flex-col justify-between rounded-2xl bg-[#fffaf0] border-2 border-[#cca568] p-3"
+                        className="farm-card flex flex-col justify-between p-2.5"
                       >
                         <div>
-                          <div className="h-24 rounded-xl bg-[#efe0be] border border-[#c79f60] flex items-center justify-center">
+                          <div className="farm-card-art h-24 flex items-center justify-center">
                             <BuildingIllustration kind={kind} className="w-20 h-20" />
                           </div>
                           <div className="mt-2 font-black text-sm text-[#381d07]">{def.name}</div>
@@ -406,7 +353,7 @@ export function Modals({
                         <button
                           type="button"
                           onClick={() => onStartPlaceStored(kind)}
-                          className="mt-2.5 w-full py-2 rounded-xl bg-gradient-to-b from-[#6fe342] to-[#2e8712] border-2 border-[#c8ffab] text-white font-black text-xs cursor-pointer hover:brightness-110"
+                          className="jelly jelly-green mt-2.5 w-full py-2 text-sm"
                         >
                           Виставити
                         </button>

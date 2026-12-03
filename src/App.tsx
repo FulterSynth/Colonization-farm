@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameHud } from './components/GameHud';
 import { Modals } from './components/Modals';
 import { TitleOverlay } from './components/TitleOverlay';
+import { LevelUpModal } from './components/LevelUpModal';
+import { RewardFxLayer, spawnRewardsForDelta } from './components/RewardFx';
+import { colonyAudio } from './game/audio';
 import {
   adminCollectAllStations,
   adminCompleteAllWorkers,
@@ -82,6 +85,18 @@ export function App() {
   const [queueBadges, setQueueBadges] = useState<QueueBadgeProjection[]>([]);
   const [now, setNow] = useState<number>(() => Date.now());
   const [exportingZip, setExportingZip] = useState(false);
+  const [levelUp, setLevelUp] = useState<{ level: number; gained: number } | null>(null);
+  const [muted, setMuted] = useState(() => colonyAudio.isMuted());
+  const lastPointerRef = useRef<{ x: number; y: number; t: number }>({ x: 0, y: 0, t: 0 });
+
+  // Remember the last click so rewards from UI actions (selling, collecting) fly out of the button
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      lastPointerRef.current = { x: e.clientX, y: e.clientY, t: performance.now() };
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    return () => window.removeEventListener('pointerdown', onDown, true);
+  }, []);
 
   const viewportRef = useRef<IslandViewportHandle | null>(null);
   const stateRef = useRef(gameState);
@@ -106,9 +121,30 @@ export function App() {
       events: GameFeedbackEvent[];
       toast?: string;
     }) => {
+      const prev = stateRef.current;
       if (res.changed) {
         setGameState(res.state);
         saveColonyState(res.state);
+
+        // Flying reward icons: from the button just clicked, or from the object on the island
+        const recentClick = performance.now() - lastPointerRef.current.t < 400;
+        const ev = res.events[0];
+        const projected = ev ? viewportRef.current?.projectGridToScreen(ev.gx, ev.gz) : null;
+        const origin = recentClick
+          ? lastPointerRef.current
+          : (projected ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 });
+        spawnRewardsForDelta(prev, res.state, origin);
+
+        if (res.state.level > prev.level) {
+          const gained = res.state.level - prev.level;
+          window.setTimeout(() => {
+            setLevelUp({ level: res.state.level, gained });
+            colonyAudio.play('levelup');
+          }, 900);
+        }
+        playEventSound(res, prev);
+      } else if (res.toast) {
+        colonyAudio.play('error');
       }
       if (res.events.length > 0) {
         viewportRef.current?.triggerFeedbackBurst(res.events);
@@ -173,7 +209,16 @@ export function App() {
     window.setTimeout(() => {
       const ids = new Set(incoming.map((i) => i.id));
       setPopups((prev) => prev.filter((p) => !ids.has(p.id)));
-    }, 1050);
+    }, 1400);
+  }, []);
+
+  // Tells the CSS which tool cursor to show over the island
+  useEffect(() => {
+    document.body.dataset.tool = buildModeKind ? 'build' : activeTool;
+  }, [activeTool, buildModeKind]);
+
+  const handleToggleMute = useCallback(() => {
+    setMuted(colonyAudio.toggleMute());
   }, []);
 
   const handleChangePlayerName = useCallback((nextName: string) => {
@@ -565,7 +610,7 @@ export function App() {
   );
 
   // Requirement #1: When ANY building/worker/crop window is open, ground clicks are blocked!
-  const anyFullModalOpen = Boolean(activeModal || seedPickerPlotId || nameEditOpen);
+  const anyFullModalOpen = Boolean(activeModal || seedPickerPlotId || nameEditOpen || levelUp);
   const anyBuildingWindowOpen = Boolean(
     focusedStationId || selectedWorkerStationId || growingPlotId,
   );
@@ -651,7 +696,19 @@ export function App() {
               setNameDraft(gameState.playerName);
               setNameEditOpen(true);
             }}
+            muted={muted}
+            onToggleMute={handleToggleMute}
           />
+
+          <RewardFxLayer />
+
+          {levelUp && (
+            <LevelUpModal
+              level={levelUp.level}
+              levelsGained={levelUp.gained}
+              onClose={() => setLevelUp(null)}
+            />
+          )}
 
           <Modals
             modal={activeModal}
@@ -725,3 +782,24 @@ export function App() {
 }
 
 export default App;
+
+/** Picks a short sound effect for an engine result (best-effort heuristics on its events). */
+function playEventSound(
+  res: { state: ColonyState; events: GameFeedbackEvent[] },
+  prev: ColonyState,
+): void {
+  const texts = res.events.map((e) => e.text).join(' ');
+  if ((res.state.resources.wheat ?? 0) > (prev.resources.wheat ?? 0)) {
+    colonyAudio.play('harvest');
+  } else if (/Посіяно/.test(texts)) {
+    colonyAudio.play('plant');
+  } else if (/Побудовано|готова|Закладено|Виставлено|Будівництво/.test(texts)) {
+    colonyAudio.play('build');
+  } else if (res.events.some((e) => e.tone === 'wood')) {
+    colonyAudio.play('chop');
+  } else if (res.events.some((e) => e.tone === 'stone')) {
+    colonyAudio.play('mine');
+  } else if (res.events.length > 0) {
+    colonyAudio.play('pop');
+  }
+}

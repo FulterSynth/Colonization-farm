@@ -1,6 +1,12 @@
 class ColonyAudio {
   private ctx: AudioContext | null = null;
-  private muted = false;
+  private muted = (() => {
+    try {
+      return window.localStorage.getItem('colony_muted') === '1';
+    } catch {
+      return false;
+    }
+  })();
 
   private ensureContext(): AudioContext | null {
     if (this.muted || typeof window === 'undefined') return null;
@@ -21,19 +27,69 @@ class ColonyAudio {
 
   public setMuted(val: boolean): void {
     this.muted = val;
+    try {
+      window.localStorage.setItem('colony_muted', val ? '1' : '0');
+    } catch {
+      /* storage unavailable — keep in-memory value */
+    }
   }
 
   public toggleMute(): boolean {
-    this.muted = !this.muted;
+    this.setMuted(!this.muted);
     return this.muted;
   }
 
-  public play(kind: 'chop' | 'mine' | 'harvest' | 'plant' | 'build' | 'chest' | 'levelup' | 'worker' | 'error'): void {
+  public play(
+    kind:
+      | 'chop'
+      | 'mine'
+      | 'harvest'
+      | 'plant'
+      | 'build'
+      | 'chest'
+      | 'levelup'
+      | 'worker'
+      | 'error'
+      | 'coin'
+      | 'pop'
+      | 'click',
+  ): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
 
     const now = ctx.currentTime;
     const jitter = 0.94 + Math.random() * 0.12;
+
+    if (kind === 'coin') {
+      // bright two-note "cha-ching" blip
+      [1318.5, 1975.5].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(freq * jitter, now + i * 0.06);
+        gain.gain.setValueAtTime(0.05, now + i * 0.06);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.12);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now + i * 0.06);
+        osc.stop(now + i * 0.06 + 0.13);
+      });
+      return;
+    }
+
+    if (kind === 'pop' || kind === 'click') {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      const base = kind === 'pop' ? 380 : 620;
+      osc.frequency.setValueAtTime(base * jitter, now);
+      osc.frequency.exponentialRampToValueAtTime(base * 2.2, now + 0.07);
+      gain.gain.setValueAtTime(kind === 'pop' ? 0.16 : 0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.1);
+      return;
+    }
 
     if (kind === 'chop') {
       const osc = ctx.createOscillator();

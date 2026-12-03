@@ -595,15 +595,19 @@ function cloneState(state: ColonyState): ColonyState {
   };
 }
 
+/** Rewards granted for every new level */
+export const LEVEL_UP_COINS = 50;
+export const LEVEL_UP_RUBIES = 2;
+
 function addXp(state: ColonyState, amount: number, events: GameFeedbackEvent[], gx = 0, gz = 0): void {
   if (amount <= 0) return;
   state.xp += amount;
   while (state.xp >= XP_PER_LEVEL(state.level)) {
     state.xp -= XP_PER_LEVEL(state.level);
     state.level += 1;
-    state.coins += 50;
-    state.rubies += 2;
-    events.push(makeEvent(gx, gz, `РІВЕНЬ ${state.level}! +50 монет`, 'gold', true));
+    state.coins += LEVEL_UP_COINS;
+    state.rubies += LEVEL_UP_RUBIES;
+    events.push(makeEvent(gx, gz, `РІВЕНЬ ${state.level}! +${LEVEL_UP_COINS} монет`, 'gold', true));
   }
 }
 

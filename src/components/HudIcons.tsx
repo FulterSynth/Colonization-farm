@@ -2,78 +2,57 @@ import type { SVGProps } from 'react';
 import type { CropId } from '../game/types';
 
 export function TitleCrestSvg({ className = '' }: { className?: string }) {
+  // Chunky cartoon logo: gradient-filled words with a thick outline, a tilt and a ribbon subtitle
+  const outline = { stroke: '#3b1d06', strokeWidth: 12, strokeLinejoin: 'round' as const, paintOrder: 'stroke' };
   return (
     <svg
-      viewBox="0 0 460 156"
+      viewBox="0 0 460 230"
       className={className}
       role="img"
       aria-label="Острів Колоністів"
       xmlns="http://www.w3.org/2000/svg"
     >
       <defs>
-        <linearGradient id="goldPlaque" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#ffe599" />
-          <stop offset="52%" stopColor="#e5a235" />
-          <stop offset="100%" stopColor="#a86214" />
+        <linearGradient id="logoSun" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#fff7a8" />
+          <stop offset="55%" stopColor="#ffc62e" />
+          <stop offset="100%" stopColor="#f08a0c" />
         </linearGradient>
-        <linearGradient id="woodBanner" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#4c301c" />
-          <stop offset="100%" stopColor="#26160c" />
+        <linearGradient id="logoLeaf" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#d9ff9a" />
+          <stop offset="55%" stopColor="#6fd12a" />
+          <stop offset="100%" stopColor="#2e8f0c" />
+        </linearGradient>
+        <linearGradient id="logoRibbon" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#ff7a5a" />
+          <stop offset="100%" stopColor="#b42412" />
         </linearGradient>
       </defs>
 
-      <g transform="translate(230, 34)">
-        <circle r="24" fill="#26160c" stroke="url(#goldPlaque)" strokeWidth="3" />
-        <polygon points="0,-18 5,-4 18,0 5,4 0,18 -5,4 -18,0 -5,-4" fill="url(#goldPlaque)" />
-        <circle r="4.5" fill="#26160c" />
+      {/* palm leaves peeking behind the first word */}
+      <g transform="translate(70 62) rotate(-18)">
+        <path d="M0 0 C-30 -30 -62 -26 -78 -6 C-52 -18 -26 -12 0 0 Z" fill="url(#logoLeaf)" stroke="#3b1d06" strokeWidth="4" />
+        <path d="M0 0 C-12 -40 -2 -66 22 -74 C6 -52 4 -28 0 0 Z" fill="url(#logoLeaf)" stroke="#3b1d06" strokeWidth="4" />
+        <path d="M0 0 C26 -28 58 -26 72 -8 C46 -16 24 -10 0 0 Z" fill="url(#logoLeaf)" stroke="#3b1d06" strokeWidth="4" />
       </g>
 
-      <path
-        d="M16 50 L444 50 L456 86 L444 122 L16 122 L4 86 Z"
-        fill="url(#woodBanner)"
-        stroke="url(#goldPlaque)"
-        strokeWidth="3.5"
-      />
-      <path
-        d="M25 58 L435 58 L445 86 L435 114 L25 114 L15 86 Z"
-        fill="none"
-        stroke="#c98b34"
-        strokeWidth="1.2"
-        strokeOpacity="0.6"
-      />
-      <circle cx="32" cy="86" r="4" fill="url(#goldPlaque)" />
-      <circle cx="428" cy="86" r="4" fill="url(#goldPlaque)" />
+      <g transform="rotate(-4 230 70)">
+        <text x="232" y="86" textAnchor="middle" fontFamily="'Rubik', sans-serif" fontWeight="900" fontSize="64" fill="url(#logoSun)" {...outline}>
+          ОСТРІВ
+        </text>
+      </g>
+      <g transform="rotate(2 230 150)">
+        <text x="230" y="160" textAnchor="middle" fontFamily="'Rubik', sans-serif" fontWeight="900" fontSize="66" fill="url(#logoLeaf)" {...outline}>
+          КОЛОНІСТІВ
+        </text>
+      </g>
 
-      <text
-        x="230"
-        y="95"
-        textAnchor="middle"
-        fill="#fff6df"
-        fontFamily="'Playfair Display', Georgia, serif"
-        fontWeight="900"
-        fontSize="30"
-        letterSpacing="1.2"
-      >
-        ОСТРІВ КОЛОНІСТІВ
-      </text>
-
-      <path
-        d="M126 122 L334 122 L322 146 L138 146 Z"
-        fill="#8f3b22"
-        stroke="url(#goldPlaque)"
-        strokeWidth="2"
-      />
-      <text
-        x="230"
-        y="139"
-        textAnchor="middle"
-        fill="#ffeec4"
-        fontFamily="'Manrope', sans-serif"
-        fontWeight="700"
-        fontSize="12"
-        letterSpacing="2.4"
-      >
-        КОЛОНІАЛЬНА 3D ФЕРМА
+      {/* ribbon subtitle */}
+      <path d="M96 182 L72 196 L96 210 L104 198 Z" fill="#8e1a0a" stroke="#4f0b03" strokeWidth="4" strokeLinejoin="round" />
+      <path d="M364 182 L388 196 L364 210 L356 198 Z" fill="#8e1a0a" stroke="#4f0b03" strokeWidth="4" strokeLinejoin="round" />
+      <rect x="98" y="176" width="264" height="32" rx="9" fill="url(#logoRibbon)" stroke="#4f0b03" strokeWidth="4" />
+      <text x="230" y="199" textAnchor="middle" fontFamily="'Rubik', sans-serif" fontWeight="900" fontSize="17" letterSpacing="2" fill="#fffdf3" stroke="#4f0b03" strokeWidth="4" paintOrder="stroke">
+        КОЛОНІАЛЬНА ФЕРМА
       </text>
     </svg>
   );
@@ -448,6 +427,103 @@ export function ToolStoreCrateIcon(props: SVGProps<SVGSVGElement>) {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+    </svg>
+  );
+}
+
+/** Blue "XP" star used for flying experience rewards */
+export function XpStarIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" {...props}>
+      <defs>
+        <linearGradient id="xpStarBlue" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#c9f4ff" />
+          <stop offset="50%" stopColor="#3fb8f5" />
+          <stop offset="100%" stopColor="#1670c2" />
+        </linearGradient>
+      </defs>
+      <polygon
+        points="24,3 30.2,16.2 44.5,18 34,27.8 36.8,42.2 24,35 11.2,42.2 14,27.8 3.5,18 17.8,16.2"
+        fill="url(#xpStarBlue)"
+        stroke="#0b3a66"
+        strokeWidth="3"
+        strokeLinejoin="round"
+      />
+      <text
+        x="24"
+        y="30"
+        textAnchor="middle"
+        fontFamily="'Rubik', sans-serif"
+        fontWeight="900"
+        fontSize="12"
+        fill="#ffffff"
+        stroke="#0b3a66"
+        strokeWidth="2.4"
+        paintOrder="stroke"
+      >
+        XP
+      </text>
+    </svg>
+  );
+}
+
+/** Speaker icon for the sound toggle */
+export function SpeakerIcon({ muted, ...props }: SVGProps<SVGSVGElement> & { muted: boolean }) {
+  return (
+    <svg viewBox="0 0 32 32" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M5 12 H10 L17 6 V26 L10 20 H5 Z"
+        fill="#fff3c9"
+        stroke="#4a2508"
+        strokeWidth="2.4"
+        strokeLinejoin="round"
+      />
+      {muted ? (
+        <path d="M21 12 L28 20 M28 12 L21 20" stroke="#e43c22" strokeWidth="3.2" strokeLinecap="round" />
+      ) : (
+        <>
+          <path d="M21 12.5 C23 14.5 23 17.5 21 19.5" stroke="#4a2508" strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M24.5 9.5 C28.5 13.5 28.5 18.5 24.5 22.5" stroke="#4a2508" strokeWidth="2.6" strokeLinecap="round" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/** Striped-awning market stall for the big "Ринок" HUD button */
+export function MarketStallIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" {...props}>
+      <rect x="12" y="30" width="40" height="24" rx="3" fill="#c7833a" stroke="#3b1d06" strokeWidth="3" />
+      <rect x="18" y="36" width="12" height="18" rx="2" fill="#8a4f1c" stroke="#3b1d06" strokeWidth="2.4" />
+      <rect x="34" y="36" width="13" height="9" rx="2" fill="#bfeaff" stroke="#3b1d06" strokeWidth="2.4" />
+      <path d="M8 18 L14 8 H50 L56 18 Z" fill="#fff6e2" stroke="#3b1d06" strokeWidth="3" strokeLinejoin="round" />
+      <path
+        d="M8 18 H56 V22 C56 26 50.7 26 50.7 22 C50.7 26 45.3 26 45.3 22 C45.3 26 40 26 40 22 C40 26 34.7 26 34.7 22 C34.7 26 29.3 26 29.3 22 C29.3 26 24 26 24 22 C24 26 18.7 26 18.7 22 C18.7 26 13.3 26 13.3 22 C13.3 26 8 26 8 22 Z"
+        fill="#f2452e"
+        stroke="#3b1d06"
+        strokeWidth="2.6"
+        strokeLinejoin="round"
+      />
+      <path d="M20 8 L18.7 18 M30 8 L29.3 18 M40 8 L40 18 M48 8 L50.7 18" stroke="#f2452e" strokeWidth="4" />
+      <path d="M8 18 L14 8 H50 L56 18 Z" fill="none" stroke="#3b1d06" strokeWidth="3" strokeLinejoin="round" />
+      <circle cx="40" cy="49.5" r="3.2" fill="#ffd242" stroke="#3b1d06" strokeWidth="1.8" />
+      <circle cx="46" cy="50.5" r="2.6" fill="#55c41a" stroke="#3b1d06" strokeWidth="1.6" />
+    </svg>
+  );
+}
+
+/** Wooden barn for the big "Склад" HUD button */
+export function BarnIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 64 64" fill="none" aria-hidden="true" {...props}>
+      <path d="M8 28 L32 9 L56 28 V55 H8 Z" fill="#e0532f" stroke="#3b1d06" strokeWidth="3" strokeLinejoin="round" />
+      <path d="M4 30 L32 7 L60 30" stroke="#3b1d06" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M4 30 L32 7 L60 30" stroke="#fff3c9" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="20" y="33" width="24" height="22" fill="#fff3c9" stroke="#3b1d06" strokeWidth="2.8" />
+      <path d="M20 33 L44 55 M44 33 L20 55" stroke="#c7833a" strokeWidth="3" />
+      <rect x="20" y="33" width="24" height="22" fill="none" stroke="#3b1d06" strokeWidth="2.8" />
+      <circle cx="32" cy="22" r="4.2" fill="#fff3c9" stroke="#3b1d06" strokeWidth="2.4" />
     </svg>
   );
 }
