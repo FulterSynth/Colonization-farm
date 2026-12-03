@@ -2,7 +2,7 @@ export type IslandId = 'home' | 'treasure' | 'emerald';
 
 export type CropId = 'wheat' | 'potato' | 'corn' | 'pumpkin';
 
-/** Dishes cooked in the Field Kitchen (eaten for energy or sold) */
+/** Dishes cooked in the Field Kitchen (sold at the market) */
 export type FoodId = 'bread' | 'potatoSoup' | 'cornPie' | 'pumpkinPorridge';
 
 export type MaterialKey = 'wood' | 'tropicalWood' | 'tropicalLeaves' | 'stone';
@@ -101,9 +101,6 @@ export interface ColonyState {
   xp: number;
   coins: number;
   rubies: number;
-  /** Energy stored at `energyUpdatedAt`; regenerates over time up to the level cap */
-  energy: number;
-  energyUpdatedAt: number;
   /** Generic action counters used by quests (e.g. "harvest:wheat", "cook:bread", "dig") */
   counters: Record<string, number>;
   quests: QuestLogState;
@@ -174,7 +171,7 @@ export interface QuestDef {
   title: string;
   text: string;
   goals: QuestGoal[];
-  reward: { coins?: number; xp?: number; rubies?: number; energy?: number };
+  reward: { coins?: number; xp?: number; rubies?: number };
   requires?: string[];
   minLevel?: number;
   /** Short hint shown in the quest window */
@@ -209,7 +206,7 @@ export interface EngineResult {
   toast?: string;
 }
 
-export type ActiveModal = 'shop' | 'storage' | 'admin' | 'energy' | null;
+export type ActiveModal = 'shop' | 'storage' | 'admin' | null;
 
 export interface HeroQueuedTask {
   id: string;

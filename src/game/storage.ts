@@ -1,12 +1,13 @@
-import { RECIPES, CROPS, MAX_ENERGY, RESOURCE_ORDER } from './catalog';
-import { createInitialState } from './engine';
+import { RECIPES, CROPS, RESOURCE_ORDER } from './catalog';
+import { createInitialState, growHomeNature, isWorkerStation } from './engine';
+import { isNaturalKind } from './nature';
 import { syncQuests } from './quests';
 import type { ColonyState, CropId, EntityKind, FoodId, StationStoredItem } from './types';
 
 /** Pre-accounts save (one per browser). Adopted by the first account registered in this browser. */
 export const LEGACY_STORAGE_KEY = 'ostriv_kolonistiv_vizor_v9';
 const SAVE_PREFIX = 'ostriv_kolonistiv_save_';
-const SAVE_VERSION = 11;
+const SAVE_VERSION = 12;
 
 /** Every account keeps its own island; the active slot is chosen after login. */
 let activeSaveKey: string | null = null;
@@ -52,7 +53,7 @@ function num(v: unknown, fallback: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
 }
 
-/** Parses and repairs a saved game. Accepts saves from versions 8–11. */
+/** Parses and repairs a saved game. Accepts saves from versions 8–12. */
 export function parseColonyState(raw: string | null): ColonyState | null {
   try {
     if (!raw) return null;
@@ -140,8 +141,6 @@ export function parseColonyState(raw: string | null): ColonyState | null {
       ...parsed,
       version: SAVE_VERSION,
       level,
-      energy: Math.max(0, num(parsed.energy, MAX_ENERGY(level))),
-      energyUpdatedAt: num(parsed.energyUpdatedAt, Date.now()),
       // v11: rubies can't be earned yet, so older saves are reset to zero once
       rubies: parsed.version < 11 ? 0 : Math.max(0, Math.floor(num(parsed.rubies, 0))),
       counters,
@@ -167,6 +166,23 @@ export function parseColonyState(raw: string | null): ColonyState | null {
         },
       },
     };
+    // v12: wild trees and rocks on the home island grow in natural groves and outcrops.
+    // Older saves had them in grid rows, so they are regrown around the player's buildings.
+    if (parsed.version < 12) {
+      const fixed = state.islands.home.entities
+        .filter((e) => !isNaturalKind(e.kind))
+        .map((e) =>
+          isWorkerStation(e.kind)
+            ? { ...e, workQueue: [], activeTargetId: null, harvestStartedAt: null }
+            : e,
+        );
+      state.islands.home = { ...state.islands.home, entities: [...fixed, ...growHomeNature(fixed)] };
+    }
+
+    // Energy was removed from the game: drop the leftover fields from older saves
+    const legacy = state as ColonyState & { energy?: unknown; energyUpdatedAt?: unknown };
+    delete legacy.energy;
+    delete legacy.energyUpdatedAt;
     syncQuests(state);
     return state;
   } catch {

@@ -1,6 +1,6 @@
 import { Gift } from 'lucide-react';
 import { DAILY_REWARDS } from '../game/engine';
-import { CoinIcon, EnergyIcon, RubyIcon } from './HudIcons';
+import { CoinIcon, RubyIcon } from './HudIcons';
 
 interface DailyBonusModalProps {
   day: number;
@@ -47,10 +47,6 @@ export function DailyBonusModal({ day, onClaim }: DailyBonusModalProps) {
                   <span className="flex items-center gap-0.5 text-[10px] sm:text-xs font-black text-[#4a2507]">
                     <CoinIcon className="w-3.5 h-3.5" />
                     {r.coins}
-                  </span>
-                  <span className="flex items-center gap-0.5 text-[10px] sm:text-xs font-black text-[#4a2507]">
-                    <EnergyIcon className="w-3.5 h-3.5" />
-                    {r.energy}
                   </span>
                   {r.rubies > 0 && (
                     <span className="flex items-center gap-0.5 text-[10px] sm:text-xs font-black text-[#4a2507]">

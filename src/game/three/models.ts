@@ -2126,6 +2126,20 @@ export function buildGhostPreviewMesh(kind: EntityKind, mats: SharedMaterials): 
 }
 
 /** Dispatcher that builds the right 3D composite model for any MapEntity (with size, stored piles & queue ring!) */
+/** Stable 32-bit hash of an entity id (FNV-1a) */
+function hashEntityId(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i += 1) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function isNaturalVariantKind(kind: string): boolean {
+  return kind.startsWith('tree_') || kind.startsWith('rock_');
+}
+
 export function buildEntityMesh(
   entity: MapEntity,
   mats: SharedMaterials,
@@ -2134,7 +2148,8 @@ export function buildEntityMesh(
 ): THREE.Group {
   const fp = getEffectiveFootprint(entity.kind, 0, entity.size);
   const size: ResourceSize = entity.size ?? 'medium';
-  const seed = Math.abs(entity.gx * 7 + entity.gz * 13) + 1;
+  const idHash = hashEntityId(entity.id);
+  const seed = (idHash % 997) + 1;
   let group: THREE.Group;
 
   if (isUnderConstruction(entity)) {
@@ -2186,6 +2201,22 @@ export function buildEntityMesh(
         break;
       }
     }
+  }
+
+  // Wild trees and rocks: each gets its own turn, size and a nudge off the grid so groves look grown, not planted
+  if (!isUnderConstruction(entity) && isNaturalVariantKind(entity.kind)) {
+    const inner = group;
+    const r1 = ((idHash >>> 4) % 1000) / 1000;
+    const r2 = ((idHash >>> 11) % 1000) / 1000;
+    const r3 = ((idHash >>> 17) % 1000) / 1000;
+    const r4 = ((idHash >>> 23) % 1000) / 1000;
+    const reach = size === 'small' ? 0.22 : 0.3;
+    inner.rotation.y = r1 * Math.PI * 2;
+    inner.scale.multiplyScalar(0.88 + r2 * 0.24);
+    inner.position.x += (r3 - 0.5) * 2 * reach;
+    inner.position.z += (r4 - 0.5) * 2 * reach;
+    group = new THREE.Group();
+    group.add(inner);
   }
 
   // Tag ONLY real visible meshes (NEVER flat ground shadows!) with isVisual so pixel-exact clicks

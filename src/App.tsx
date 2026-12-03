@@ -20,13 +20,9 @@ import {
   collectCooking,
   collectStationStorage,
   createInitialState,
-  eatFood,
   getActiveIsland,
   getDailyBonusDay,
-  getEnergy,
   isCookReady,
-  NO_ENERGY_TOAST,
-  refillEnergyWithRubies,
   chopResource,
   speedUpCooking,
   startCooking,
@@ -170,7 +166,6 @@ export function App() {
         playEventSound(res, prev);
       } else if (res.toast) {
         colonyAudio.play('error');
-        if (res.toast === NO_ENERGY_TOAST) setActiveModal('energy');
       }
       if (res.events.length > 0) {
         viewportRef.current?.triggerFeedbackBurst(res.events);
@@ -306,15 +301,6 @@ export function App() {
     setPhase('title');
   }, [account, resetUi]);
 
-  /** Out of energy: say so and show the energy window instead of sending the hero */
-  const ensureEnergy = useCallback((): boolean => {
-    if (getEnergy(stateRef.current) >= 1) return true;
-    colonyAudio.play('error');
-    showToast(NO_ENERGY_TOAST);
-    setActiveModal('energy');
-    return false;
-  }, [showToast]);
-
   const handleSelectTool = useCallback(
     (tool: ActiveToolMode) => {
       setFocusedStationId(null);
@@ -401,7 +387,6 @@ export function App() {
           : buildModeSource === 'stored'
             ? 'place_stored'
             : 'build';
-      if (actionKind === 'dig' && !ensureEnergy()) return;
       const center = getEntityFootprintCenter(gx, gz, buildModeKind, buildRotation);
 
       viewportRef.current?.enqueueHeroTask({
@@ -421,7 +406,7 @@ export function App() {
         setBuildModeSource(null);
       }
     },
-    [buildModeKind, buildModeSource, movingEntityId, buildRotation, applyEngineResult, ensureEnergy],
+    [buildModeKind, buildModeSource, movingEntityId, buildRotation, applyEngineResult],
   );
 
   const handleHeroTaskArrive = useCallback(
@@ -458,10 +443,7 @@ export function App() {
       } else if (task.actionKind === 'collect' && task.targetEntityId) {
         applyEngineResult(collectStationStorage(cur, task.targetEntityId, t));
       } else if (task.actionKind === 'chop' && task.targetEntityId) {
-        const res = chopResource(cur, task.targetEntityId, t);
-        // Out of energy: drop the remaining queued hits instead of failing them one by one
-        if (!res.changed && res.toast === NO_ENERGY_TOAST) viewportRef.current?.clearHeroTasks();
-        applyEngineResult(res);
+        applyEngineResult(chopResource(cur, task.targetEntityId, t));
       }
     },
     [applyEngineResult],
@@ -526,7 +508,6 @@ export function App() {
 
       // Under construction scaffolding -> Hero walks over and hammers!
       if (isUnderConstruction(ent)) {
-        if (!ensureEnergy()) return;
         const center = getEntityFootprintCenter(ent.gx, ent.gz, ent.kind, ent.rotation ?? 0, ent.size);
         viewportRef.current?.enqueueHeroTask({
           id: `hammer_${Date.now()}_${Math.random()}`,
@@ -556,7 +537,6 @@ export function App() {
         return;
       }
 
-      // Natural Trees & Rocks -> Queue directly for Lumberjack / Stonecutter
       // Wild trees & rocks: the hero walks over and swings the axe / pickaxe himself.
       // Every click queues one more hit (up to the hits it has left).
       if (isNaturalResource(ent.kind)) {
@@ -564,7 +544,6 @@ export function App() {
           showToast('Верхня скеля поки що недоступна — сюди ще немає підйому.');
           return;
         }
-        if (!ensureEnergy()) return;
         const center = getEntityFootprintCenter(ent.gx, ent.gz, ent.kind, ent.rotation ?? 0, ent.size);
         viewportRef.current?.enqueueHeroTask({
           id: `chop_${Date.now()}_${Math.random()}`,
@@ -582,8 +561,7 @@ export function App() {
         if (!ent.cropId) {
           setSeedPickerPlotId(ent.id);
         } else if (isCropReady(ent, Date.now())) {
-          if (!ensureEnergy()) return;
-          const center = getEntityFootprintCenter(ent.gx, ent.gz, ent.kind, ent.rotation ?? 0);
+            const center = getEntityFootprintCenter(ent.gx, ent.gz, ent.kind, ent.rotation ?? 0);
           viewportRef.current?.enqueueHeroTask({
             id: `harvest_${Date.now()}_${Math.random()}`,
             actionKind: 'harvest',
@@ -605,7 +583,6 @@ export function App() {
       focusedKitchenId,
       applyEngineResult,
       showToast,
-      ensureEnergy,
     ],
   );
 
@@ -857,9 +834,6 @@ export function App() {
             onSellResource={(key: ResourceKey, qty: number) =>
               applyEngineResult(sellResource(stateRef.current, key, qty))
             }
-            onEatFood={(key: ResourceKey) => applyEngineResult(eatFood(stateRef.current, key))}
-            onRefillEnergy={() => applyEngineResult(refillEnergyWithRubies(stateRef.current))}
-            now={now}
             onAdminAction={handleAdminAction}
           />
 

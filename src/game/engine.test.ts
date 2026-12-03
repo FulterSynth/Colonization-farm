@@ -3,9 +3,7 @@ import test from 'node:test';
 import {
   BUILDINGS,
   CROP_LIST,
-  ENERGY_REGEN_MS,
   getEffectiveFootprint,
-  MAX_ENERGY,
   RECIPE_LIST,
   RECIPES,
   RESOURCE_META,
@@ -20,12 +18,8 @@ import {
   RESOURCE_YIELDS,
   LEVEL_UP_RUBIES,
   collectCooking,
-  eatFood,
   getDailyBonusDay,
-  getEnergy,
   hammerConstruction,
-  NO_ENERGY_TOAST,
-  refillEnergyWithRubies,
   startCooking,
   adminFillStationPiles,
   adminGrantResources,
@@ -70,47 +64,38 @@ test('catalog: 4 crops, 4 dishes, kitchen in the market, no quests and no rubies
   for (const key of RESOURCE_ORDER) assert.ok(RESOURCE_META[key], `meta for ${key}`);
   for (const r of RECIPE_LIST) {
     assert.equal(RESOURCE_META[r.id].kind, 'food');
-    assert.ok((RESOURCE_META[r.id].energy ?? 0) > 0);
+    assert.ok(RESOURCE_META[r.id].sellValue > 0);
   }
 
   const st = createInitialState('Тест');
-  assert.equal(st.energy, MAX_ENERGY(1));
+  assert.equal('energy' in st, false, 'there is no energy in the game');
   assert.deepEqual(Object.keys(st.resources).sort(), [...RESOURCE_ORDER].sort());
   assert.equal(getActiveQuests(st).length, 0, 'quests are switched off until the owner defines them');
   assert.equal(st.rubies, 0, 'rubies cannot be earned yet');
   assert.equal(LEVEL_UP_RUBIES, 0);
 });
 
-test('energy: hands-on actions cost energy, it regenerates and food refills it', () => {
+test('no energy: digging, harvesting and chopping are never blocked', () => {
   const t0 = Date.now();
-  let st = createInitialState('Енергія');
-  st = { ...st, energy: 1, energyUpdatedAt: t0 };
+  let st = createInitialState('Без енергії');
   st = plantCrop(st, 'plot_3', 'wheat', t0).state;
   st = plantCrop(st, 'plot_2', 'wheat', t0).state;
-
   const first = harvestPlot(st, 'plot_3', t0 + 31_000);
   assert.equal(first.changed, true);
-  assert.equal(getEnergy(first.state, t0 + 31_000), 0);
+  const second = harvestPlot(first.state, 'plot_2', t0 + 31_000);
+  assert.equal(second.changed, true);
 
-  const blocked = harvestPlot(first.state, 'plot_2', t0 + 31_000);
-  assert.equal(blocked.changed, false);
-  assert.equal(blocked.toast, NO_ENERGY_TOAST);
-
-  // One minute later one point has come back
-  const later = t0 + 31_000 + ENERGY_REGEN_MS;
-  assert.equal(getEnergy(first.state, later), 1);
-  assert.equal(harvestPlot(first.state, 'plot_2', later).changed, true);
-
-  // Eating bread restores energy
-  const ate = eatFood(first.state, 'bread', t0 + 31_000);
-  assert.equal(ate.changed, true);
-  assert.equal(getEnergy(ate.state, t0 + 31_000), RESOURCE_META.bread.energy);
-  assert.equal(ate.state.resources.bread, first.state.resources.bread - 1);
-
-  // Rubies refill to the cap
-  // (nobody earns rubies yet, so give some for the test)
-  const refilled = refillEnergyWithRubies({ ...first.state, rubies: 5 }, t0 + 31_000);
-  assert.equal(getEnergy(refilled.state, t0 + 31_000), MAX_ENERGY(1));
+  // Many hits in a row all land
+  let chopSt = second.state;
+  const trees = chopSt.islands.home.entities.filter((e) => e.kind.startsWith('tree_')).slice(0, 12);
+  for (const tree of trees) {
+    for (let hit = 0; hit < tree.hp; hit += 1) {
+      const res = chopResource(chopSt, tree.id, t0);
+      assert.equal(res.changed, true);
+      chopSt = res.state;
+    }
+  }
+  assert.equal(chopSt.stats.treesChopped, second.state.stats.treesChopped + trees.length);
 });
 
 test('locked crops and buildings wait for their level', () => {
@@ -120,7 +105,7 @@ test('locked crops and buildings wait for their level', () => {
   assert.equal(kitchenTry.changed, false);
 });
 
-test('chopping: each hit costs 1 energy, the last hit fells the tree and drops logs, coins and XP', () => {
+test('chopping: the last hit fells the tree and drops logs, coins and XP', () => {
   const t0 = Date.now();
   const st0 = createInitialState('Лісоруб');
   const oak = st0.islands.home.entities.find((e) => e.kind === 'tree_oak' && e.size === 'large')!;
@@ -132,7 +117,6 @@ test('chopping: each hit costs 1 energy, the last hit fells the tree and drops l
     st = res.state;
     assert.equal(st.islands.home.entities.find((e) => e.id === oak.id)!.hp, 5 - hit);
   }
-  assert.equal(getEnergy(st, t0), getEnergy(st0, t0) - 4);
   assert.equal(st.resources.wood, st0.resources.wood, 'no logs until it falls');
 
   const felled = chopResource(st, oak.id, t0);
@@ -147,11 +131,6 @@ test('chopping: each hit costs 1 energy, the last hit fells the tree and drops l
   const palmDone = chopResource(st0, palm.id, t0).state;
   assert.equal(palmDone.resources.tropicalWood, st0.resources.tropicalWood + RESOURCE_YIELDS.small.items);
   assert.equal(palmDone.resources.tropicalLeaves, st0.resources.tropicalLeaves + RESOURCE_YIELDS.small.items);
-
-  // No energy -> no hit
-  const tired = chopResource({ ...st0, energy: 0, energyUpdatedAt: t0 }, oak.id, t0);
-  assert.equal(tired.changed, false);
-  assert.equal(tired.toast, NO_ENERGY_TOAST);
 });
 
 test('helpers work on their own: an idle lumberjack picks the nearest tree and brings a log every 15 minutes', () => {
@@ -213,17 +192,44 @@ test('daily gift: once per day, streak grows on consecutive days and resets afte
 test('saves from before accounts (version 8 and 9) still load and get the new fields', () => {
   const old = createInitialState('Старий') as unknown as Record<string, unknown>;
   for (const version of [8, 9]) {
-    const legacy: Record<string, unknown> = { ...old, version, coins: 777, rubies: 42 };
-    delete legacy.energy;
+    const legacy: Record<string, unknown> = {
+      ...old,
+      version,
+      coins: 777,
+      rubies: 42,
+      energy: 3,
+      energyUpdatedAt: 1,
+    };
     delete legacy.counters;
     delete legacy.quests;
     delete legacy.daily;
     const parsed = parseColonyState(JSON.stringify(legacy));
     assert.ok(parsed, `version ${version} parses`);
     assert.equal(parsed!.coins, 777);
-    assert.equal(parsed!.energy, MAX_ENERGY(parsed!.level));
+    assert.equal('energy' in parsed!, false, 'leftover energy is dropped');
+    assert.equal('energyUpdatedAt' in parsed!, false);
     assert.equal(parsed!.rubies, 0, 'older saves get their rubies reset');
   }
+});
+
+test('older saves get their home trees and rocks regrown naturally around their buildings', () => {
+  const old = createInitialState('Старий ліс');
+  const gridTree = { id: 'old_grid_tree', kind: 'tree_oak' as const, gx: 12, gz: 12, size: 'medium' as const, hp: 3, maxHp: 3 };
+  old.islands.home.entities = [
+    ...old.islands.home.entities.filter((e) => !e.kind.startsWith('tree_') && !e.kind.startsWith('rock_')),
+    gridTree,
+  ];
+  const lj = old.islands.home.entities.find((e) => e.id === 'starter_lumberjack')!;
+  lj.workQueue = ['old_grid_tree'];
+  lj.activeTargetId = 'old_grid_tree';
+  const parsed = parseColonyState(JSON.stringify({ ...old, version: 11 }))!;
+  const home = parsed.islands.home;
+  assert.equal(home.entities.some((e) => e.id === 'old_grid_tree'), false);
+  assert.ok(home.entities.filter((e) => e.kind.startsWith('tree_')).length > 50);
+  assert.ok(home.entities.some((e) => e.id === 'starter_stonecutter'));
+  const parsedLj = home.entities.find((e) => e.id === 'starter_lumberjack')!;
+  assert.deepEqual(parsedLj.workQueue, []);
+  assert.equal(parsedLj.activeTargetId, null);
 });
 
 test('starter islands have zero overlapping footprints with 3x3 worker dirt yards', () => {
@@ -499,6 +505,13 @@ test('expanded starter island is denser while keeping central meadow clear and w
       e.kind === 'rock_gold',
   ).length;
   assert.ok(naturalCount >= 80, `Expected dense enlarged island (>=80 resources), got ${naturalCount}`);
+
+  // Grown, not planted: groves sit on odd and even cells alike, gold stays rare, the meadow stays open
+  const wild = home.entities.filter((e) => e.kind.startsWith('tree_') || e.kind.startsWith('rock_'));
+  assert.ok(wild.some((e) => e.gx % 2 !== 0) && wild.some((e) => e.gx % 2 === 0));
+  assert.ok(wild.filter((e) => e.kind === 'rock_gold').length <= 6, 'gold rocks are rare');
+  const rocks = wild.filter((e) => e.kind.startsWith('rock_')).length;
+  assert.ok(rocks < wild.length * 0.4, 'trees outnumber rocks');
 
   // Central courtyard between both stations must have a strict collision-free path
   const walkBetween = findStrictWalkPath(home, -4, 3, 2, 3);

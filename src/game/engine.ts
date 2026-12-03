@@ -2,11 +2,8 @@ import {
   BUILDING_BY_KIND,
   BUILDINGS,
   CROPS,
-  ENERGY_REFILL_RUBY_COST,
-  ENERGY_REGEN_MS,
   getEffectiveFootprint,
   ISLANDS,
-  MAX_ENERGY,
   RECIPES,
   RESOURCE_META,
   RESOURCE_ORDER,
@@ -16,11 +13,11 @@ import { isQuestComplete, QUEST_BY_ID, syncQuests } from './quests';
 import {
   getTerrainHeight,
   isInsideIslandLand,
-  isOnCliffPlateauTop,
   isOnUpperCliff,
   TILE_SIZE,
 } from './terrain';
 import { canWorkerReachEntity } from './pathfinding';
+import { getSizeMaxHp, growNature, makeResourceEntity, type NaturalKind } from './nature';
 import type {
   ColonyState,
   CropId,
@@ -168,20 +165,32 @@ export function formatDurationMmSs(ms: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-/** Natural resource hitpoints by size tier: small=1, medium=3, large=5 */
-export function getSizeMaxHp(size: ResourceSize): number {
-  return size === 'small' ? 1 : size === 'large' ? 5 : 3;
+export { getSizeMaxHp };
+
+/** Central colony meadow on the home island: wild trees and rocks never grow here */
+function isInStarterMeadow(gx: number, gz: number): boolean {
+  return gx >= -8 && gx <= 6 && gz >= 1 && gz <= 9;
 }
 
-function makeResourceEntity(
-  id: string,
-  kind: 'tree_palm' | 'tree_oak' | 'tree_pine' | 'rock_boulder' | 'rock_gold',
-  gx: number,
-  gz: number,
-  size: ResourceSize,
-): MapEntity {
-  const hp = getSizeMaxHp(size);
-  return { id, kind, gx, gz, size, hp, maxHp: hp };
+/** Hand-placed trees and rocks at the meadow edge so both starter helpers have work right away */
+const STARTER_EDGE: Array<[NaturalKind, number, number, ResourceSize]> = [
+  ['tree_oak', -4, -1, 'medium'],
+  ['tree_palm', -9, 1, 'medium'],
+  ['tree_pine', -9, 5, 'small'],
+  ['rock_boulder', -7, 6, 'small'],
+  ['tree_oak', -5, 10, 'small'],
+  ['rock_boulder', 4, 10, 'small'],
+  ['tree_palm', 7, 6, 'small'],
+  ['rock_boulder', 7, 2, 'small'],
+  ['tree_pine', 6, -1, 'small'],
+  ['rock_boulder', 2, -3, 'medium'],
+  ['tree_palm', 0, -2, 'small'],
+  ['rock_gold', 7, 4, 'medium'],
+];
+
+/** Wild trees and rocks for the home island, grown around the given buildings */
+export function growHomeNature(fixed: MapEntity[]): MapEntity[] {
+  return growNature(fixed, { keepClear: isInStarterMeadow, anchors: STARTER_EDGE });
 }
 
 function makeHomeEntities(): MapEntity[] {
@@ -249,213 +258,7 @@ function makeHomeEntities(): MapEntity[] {
     },
   ];
 
-  // Track occupied cells & keep central colony meadow open around the 2 starter yards + 3 farm plots
-  const occupied = new Set<string>();
-  const reserveFootprint = (gx: number, gz: number, w: number, d: number) => {
-    for (let dx = 0; dx < w; dx += 1) {
-      for (let dz = 0; dz < d; dz += 1) {
-        occupied.add(`${gx + dx},${gz + dz}`);
-      }
-    }
-  };
-  for (const ent of entities) {
-    const fp = getEffectiveFootprint(ent.kind, ent.rotation ?? 0, ent.size);
-    reserveFootprint(ent.gx, ent.gz, fp.w, fp.d);
-  }
-  // Keep a clean 1-cell walkable collar around both starter stations & the central courtyard clear
-  const inCentralClearing = (gx: number, gz: number, w: number, d: number): boolean => {
-    for (let dx = 0; dx < w; dx += 1) {
-      for (let dz = 0; dz < d; dz += 1) {
-        const cx = gx + dx;
-        const cz = gz + dz;
-        if (cx >= -8 && cx <= 6 && cz >= 1 && cz <= 9) return true;
-      }
-    }
-    return false;
-  };
-
-  let resSeq = 1;
-  const tryPlaceLower = (
-    kind: 'tree_palm' | 'tree_oak' | 'tree_pine' | 'rock_boulder' | 'rock_gold',
-    gx: number,
-    gz: number,
-    size: ResourceSize,
-    idPrefix = 'low',
-    allowNearClearing = false,
-  ): boolean => {
-    const fp = getEffectiveFootprint(kind, 0, size);
-    if (!allowNearClearing && inCentralClearing(gx, gz, fp.w, fp.d)) return false;
-    for (let dx = 0; dx < fp.w; dx += 1) {
-      for (let dz = 0; dz < fp.d; dz += 1) {
-        const cx = gx + dx;
-        const cz = gz + dz;
-        if (occupied.has(`${cx},${cz}`)) return false;
-        if (!isInsideIslandLand(cx, cz)) return false;
-        if (getTerrainHeight(cx * TILE_SIZE, cz * TILE_SIZE) > 0.35) return false;
-      }
-    }
-    reserveFootprint(gx, gz, fp.w, fp.d);
-    entities.push(makeResourceEntity(`${idPrefix}_${resSeq++}`, kind, gx, gz, size));
-    return true;
-  };
-
-  const tryPlaceCliff = (
-    kind: 'tree_palm' | 'tree_oak' | 'tree_pine' | 'rock_boulder' | 'rock_gold',
-    gx: number,
-    gz: number,
-    size: ResourceSize,
-  ): boolean => {
-    const fp = getEffectiveFootprint(kind, 0, size);
-    for (let dx = 0; dx < fp.w; dx += 1) {
-      for (let dz = 0; dz < fp.d; dz += 1) {
-        const cx = gx + dx;
-        const cz = gz + dz;
-        if (occupied.has(`${cx},${cz}`)) return false;
-        if (!isOnCliffPlateauTop(cx * TILE_SIZE, cz * TILE_SIZE)) return false;
-      }
-    }
-    reserveFootprint(gx, gz, fp.w, fp.d);
-    entities.push(makeResourceEntity(`cliff_${resSeq++}`, kind, gx, gz, size));
-    return true;
-  };
-
-  // --- 1. Nearby accessible starter edge trees & rocks (immediately reachable by both workers!) ---
-  const starterEdge: Array<['tree_palm' | 'tree_oak' | 'tree_pine' | 'rock_boulder' | 'rock_gold', number, number, ResourceSize]> = [
-    ['tree_oak', -4, -1, 'medium'],
-    ['tree_palm', -9, 1, 'medium'],
-    ['tree_pine', -9, 5, 'small'],
-    ['rock_boulder', -7, 6, 'small'],
-    ['tree_oak', -5, 10, 'small'],
-    ['rock_boulder', 4, 10, 'small'],
-    ['tree_palm', 7, 6, 'small'],
-    ['rock_boulder', 7, 2, 'small'],
-    ['tree_pine', 6, -1, 'small'],
-    ['rock_boulder', 2, -3, 'medium'],
-    ['tree_palm', 0, -2, 'small'],
-    ['rock_gold', 7, 4, 'medium'],
-  ];
-  for (const [k, gx, gz, sz] of starterEdge) {
-    tryPlaceLower(k, gx, gz, sz, 'edge', true);
-  }
-
-  // --- 2. DENSE UPPER-RIGHT & EASTERN WILDWOODS + GRANITE QUARRY (especially thick!) ---
-  const eastKinds: Array<'tree_palm' | 'tree_oak' | 'tree_pine' | 'rock_boulder' | 'rock_gold'> = [
-    'tree_palm',
-    'tree_pine',
-    'rock_boulder',
-    'tree_oak',
-    'tree_palm',
-    'rock_gold',
-    'tree_pine',
-    'rock_boulder',
-  ];
-  // First pack 2x2 large & medium trees/rocks densely across the right-upper & eastern zone
-  for (let gz = -11; gz <= 9; gz += 2) {
-    for (let gx = 6; gx <= 17; gx += 2) {
-      const hash = Math.abs(gx * 17 + gz * 31 + gx * gz);
-      // Leave organic narrow paths near the inner border, pack super dense deeper east & upper-right
-      if (gx <= 8 && gz >= 0 && gz <= 6 && hash % 3 === 0) continue;
-      if (gz > 5 && hash % 4 === 0) continue;
-      const kind = eastKinds[hash % eastKinds.length];
-      const size: ResourceSize = hash % 3 === 0 ? 'large' : 'medium';
-      tryPlaceLower(kind, gx, gz, size, 'east');
-    }
-  }
-  // Fill small (1x1) saplings & boulders in the gaps of the upper-right thicket
-  for (let gz = -10; gz <= 10; gz += 1) {
-    for (let gx = 5; gx <= 17; gx += 1) {
-      const hash = Math.abs(gx * 23 + gz * 13 + 7);
-      if (hash % 4 !== 0) continue;
-      const kind =
-        hash % 12 === 0
-          ? 'rock_boulder'
-          : hash % 8 === 0
-            ? 'tree_palm'
-            : hash % 5 === 0
-              ? 'tree_pine'
-              : 'tree_oak';
-      tryPlaceLower(kind, gx, gz, 'small', 'east_s');
-    }
-  }
-
-  // --- 3. DENSE WESTERN GROVE & BOULDER RIDGE (gx: -17..-9, gz: -1..13) ---
-  const westKinds: Array<'tree_palm' | 'tree_oak' | 'tree_pine' | 'rock_boulder' | 'rock_gold'> = [
-    'tree_oak',
-    'tree_palm',
-    'rock_boulder',
-    'tree_pine',
-    'tree_oak',
-    'rock_gold',
-  ];
-  for (let gz = -1; gz <= 13; gz += 2) {
-    for (let gx = -17; gx <= -9; gx += 2) {
-      const hash = Math.abs(gx * 19 + gz * 29 + 5);
-      if (gx >= -10 && gz >= 2 && gz <= 5) continue; // Keep Lumberjack yard approach airy!
-      if (hash % 5 === 0) continue;
-      const kind = westKinds[hash % westKinds.length];
-      const size: ResourceSize = hash % 2 === 0 ? 'large' : 'medium';
-      tryPlaceLower(kind, gx, gz, size, 'west');
-    }
-  }
-  for (let gz = 0; gz <= 13; gz += 2) {
-    for (let gx = -16; gx <= -9; gx += 2) {
-      const hash = Math.abs(gx * 11 + gz * 7 + 3);
-      if (hash % 3 !== 0) continue;
-      tryPlaceLower(hash % 2 === 0 ? 'tree_palm' : 'rock_boulder', gx + 1, gz + 1, 'small', 'west_s');
-    }
-  }
-
-  // --- 4. SOUTHERN & NORTH-CENTER EDGE ACCENTS (lush palms & scattered rocks, keeping farm sunlit) ---
-  const southSpots: Array<['tree_palm' | 'tree_oak' | 'tree_pine' | 'rock_boulder' | 'rock_gold', number, number, ResourceSize]> = [
-    ['tree_oak', -8, 11, 'large'],
-    ['rock_boulder', -6, 12, 'medium'],
-    ['tree_palm', -3, 12, 'medium'],
-    ['tree_pine', 0, 13, 'medium'],
-    ['rock_boulder', 2, 12, 'medium'],
-    ['tree_palm', 5, 12, 'large'],
-    ['tree_pine', 8, 11, 'large'],
-    ['rock_gold', 11, 10, 'medium'],
-    ['tree_palm', -10, 13, 'small'],
-    ['rock_boulder', -1, 14, 'small'],
-    ['tree_palm', 4, 14, 'small'],
-    ['tree_oak', 7, 13, 'small'],
-    ['tree_oak', -2, -4, 'medium'],
-    ['tree_pine', 4, -6, 'large'],
-    ['rock_gold', 1, -6, 'medium'],
-    ['tree_palm', 4, -8, 'medium'],
-  ];
-  for (const [k, gx, gz, sz] of southSpots) {
-    tryPlaceLower(k, gx, gz, sz, 'south');
-  }
-
-  // --- 5. DENSE UPPER ROCKY CLIFF PLATEAU (locked scenic tropical forest & crags) ---
-  const cliffKinds: Array<'tree_palm' | 'tree_oak' | 'tree_pine' | 'rock_boulder' | 'rock_gold'> = [
-    'tree_palm',
-    'tree_oak',
-    'tree_pine',
-    'rock_boulder',
-    'tree_palm',
-    'rock_gold',
-    'tree_oak',
-  ];
-  for (let gz = -17; gz <= -3; gz += 2) {
-    for (let gx = -17; gx <= 9; gx += 2) {
-      const hash = Math.abs(gx * 13 + gz * 23 + 11);
-      if (hash % 4 === 0) continue;
-      const kind = cliffKinds[hash % cliffKinds.length];
-      const size: ResourceSize = hash % 3 === 0 ? 'large' : 'medium';
-      tryPlaceCliff(kind, gx, gz, size);
-    }
-  }
-  for (let gz = -16; gz <= -4; gz += 2) {
-    for (let gx = -16; gx <= 8; gx += 2) {
-      const hash = Math.abs(gx * 7 + gz * 17 + 19);
-      if (hash % 3 !== 0) continue;
-      tryPlaceCliff(hash % 2 === 0 ? 'tree_palm' : 'rock_boulder', gx + 1, gz + 1, 'small');
-    }
-  }
-
-  return entities;
+  return [...entities, ...growHomeNature(entities)];
 }
 
 function makeTreasureIslandEntities(): MapEntity[] {
@@ -551,8 +354,6 @@ export function createInitialState(playerName = 'Колоніст'): ColonyState
     coins: 280,
     // Rubies can't be earned yet, so every colony starts (and stays) at zero
     rubies: 0,
-    energy: MAX_ENERGY(1),
-    energyUpdatedAt: Date.now(),
     counters: {},
     quests: { claimed: [], baselines: {} },
     daily: { lastDay: null, streak: 0 },
@@ -637,13 +438,7 @@ function addXp(state: ColonyState, amount: number, events: GameFeedbackEvent[], 
     leveled = true;
     events.push(makeEvent(gx, gz, `РІВЕНЬ ${state.level}! +${LEVEL_UP_COINS} монет`, 'gold', true));
   }
-  if (leveled) {
-    // A new level refills energy (never takes away bonus energy above the cap)
-    syncEnergy(state, Date.now());
-    state.energy = Math.max(state.energy, MAX_ENERGY(state.level));
-    state.energyUpdatedAt = Date.now();
-    syncQuests(state);
-  }
+  if (leveled) syncQuests(state);
 }
 
 /** Increments a quest counter such as "harvest:wheat" */
@@ -653,106 +448,10 @@ function bump(state: ColonyState, key: string, amount = 1): void {
 }
 
 /* ============================================================================
- * ENERGY — the daily limiter. Hands-on actions cost energy; it refills over time,
- * on level-up, from daily gifts, by eating food or for rubies.
- * ========================================================================== */
-
-/** Current energy including regeneration since the last update (pure) */
-export function getEnergy(state: ColonyState, now = Date.now()): number {
-  const max = MAX_ENERGY(state.level);
-  if (state.energy >= max) return state.energy;
-  const gained = Math.floor(Math.max(0, now - state.energyUpdatedAt) / ENERGY_REGEN_MS);
-  return Math.min(max, state.energy + gained);
-}
-
-/** Milliseconds until the next +1 energy (0 when full) */
-export function getEnergyNextInMs(state: ColonyState, now = Date.now()): number {
-  if (getEnergy(state, now) >= MAX_ENERGY(state.level)) return 0;
-  const elapsed = Math.max(0, now - state.energyUpdatedAt) % ENERGY_REGEN_MS;
-  return ENERGY_REGEN_MS - elapsed;
-}
-
-/** Folds regenerated energy into `state.energy` (mutates) */
-function syncEnergy(state: ColonyState, now: number): void {
-  const max = MAX_ENERGY(state.level);
-  if (state.energy >= max) {
-    state.energyUpdatedAt = now;
-    return;
-  }
-  const gained = Math.floor(Math.max(0, now - state.energyUpdatedAt) / ENERGY_REGEN_MS);
-  if (gained <= 0) return;
-  state.energy = Math.min(max, state.energy + gained);
-  state.energyUpdatedAt = state.energy >= max ? now : state.energyUpdatedAt + gained * ENERGY_REGEN_MS;
-}
-
-export const NO_ENERGY_TOAST =
-  'Не вистачає енергії! З’їжте страву (натисніть на блискавку) або зачекайте трохи.';
-
-/** Tries to spend energy (mutates). Returns false if there is not enough. */
-function spendEnergy(state: ColonyState, amount: number, now: number): boolean {
-  syncEnergy(state, now);
-  if (state.energy < amount) return false;
-  const wasFull = state.energy >= MAX_ENERGY(state.level);
-  state.energy -= amount;
-  if (wasFull) state.energyUpdatedAt = now;
-  return true;
-}
-
-function noEnergy(prevState: ColonyState): EngineResult {
-  return { state: prevState, changed: false, events: [], toast: NO_ENERGY_TOAST };
-}
-
-/** Eat a cooked dish from the warehouse to restore energy */
-export function eatFood(prevState: ColonyState, food: ResourceKey, now = Date.now()): EngineResult {
-  const meta = RESOURCE_META[food];
-  if (!meta?.energy) return { state: prevState, changed: false, events: [] };
-  if ((prevState.resources[food] ?? 0) < 1) {
-    return { state: prevState, changed: false, events: [], toast: `На складі немає: ${meta.name}.` };
-  }
-  const state = cloneState(prevState);
-  syncEnergy(state, now);
-  state.resources[food] -= 1;
-  state.energy += meta.energy;
-  bump(state, 'eat');
-  return {
-    state,
-    changed: true,
-    events: [makeEvent(0, 2, `+${meta.energy} енергії`, 'xp', true)],
-    toast: `Смачно! ${meta.name}: +${meta.energy} енергії.`,
-  };
-}
-
-/** Instantly refill energy to the level cap for rubies */
-export function refillEnergyWithRubies(prevState: ColonyState, now = Date.now()): EngineResult {
-  const max = MAX_ENERGY(prevState.level);
-  if (getEnergy(prevState, now) >= max) {
-    return { state: prevState, changed: false, events: [], toast: 'Енергія вже повна!' };
-  }
-  if (prevState.rubies < ENERGY_REFILL_RUBY_COST) {
-    return {
-      state: prevState,
-      changed: false,
-      events: [],
-      toast: `Потрібно ${ENERGY_REFILL_RUBY_COST} рубінів.`,
-    };
-  }
-  const state = cloneState(prevState);
-  state.rubies -= ENERGY_REFILL_RUBY_COST;
-  state.energy = max;
-  state.energyUpdatedAt = now;
-  return {
-    state,
-    changed: true,
-    events: [makeEvent(0, 2, 'Енергія повна!', 'xp', true)],
-    toast: 'Енергію поповнено!',
-  };
-}
-
-/* ============================================================================
  * QUESTS & DAILY GIFT
  * ========================================================================== */
 
-export function claimQuest(prevState: ColonyState, questId: string, now = Date.now()): EngineResult {
+export function claimQuest(prevState: ColonyState, questId: string): EngineResult {
   const quest = QUEST_BY_ID[questId];
   if (!quest || prevState.quests.claimed.includes(questId) || !prevState.quests.baselines[questId]) {
     return { state: prevState, changed: false, events: [] };
@@ -767,10 +466,6 @@ export function claimQuest(prevState: ColonyState, questId: string, now = Date.n
   const r = quest.reward;
   if (r.coins) state.coins += r.coins;
   if (r.rubies) state.rubies += r.rubies;
-  if (r.energy) {
-    syncEnergy(state, now);
-    state.energy += r.energy;
-  }
   events.push(makeEvent(0, 2, `Завдання виконано: ${quest.title}`, 'gold', true));
   if (r.xp) addXp(state, r.xp, events, 0, 2);
   syncQuests(state);
@@ -778,12 +473,12 @@ export function claimQuest(prevState: ColonyState, questId: string, now = Date.n
 }
 
 /** Gifts for 5 consecutive days of visiting (cycles after day 5) */
-export const DAILY_REWARDS: Array<{ coins: number; energy: number; rubies: number }> = [
-  { coins: 50, energy: 5, rubies: 0 },
-  { coins: 80, energy: 8, rubies: 0 },
-  { coins: 100, energy: 10, rubies: 0 },
-  { coins: 150, energy: 12, rubies: 0 },
-  { coins: 200, energy: 15, rubies: 0 },
+export const DAILY_REWARDS: Array<{ coins: number; rubies: number }> = [
+  { coins: 50, rubies: 0 },
+  { coins: 80, rubies: 0 },
+  { coins: 100, rubies: 0 },
+  { coins: 150, rubies: 0 },
+  { coins: 200, rubies: 0 },
 ];
 
 export function localDayKey(now = Date.now()): string {
@@ -810,8 +505,6 @@ export function claimDailyBonus(prevState: ColonyState, now = Date.now()): Engin
   state.daily = { lastDay: localDayKey(now), streak: day };
   state.coins += reward.coins;
   state.rubies += reward.rubies;
-  syncEnergy(state, now);
-  state.energy += reward.energy;
   return {
     state,
     changed: true,
@@ -1035,7 +728,6 @@ export function queueResourceForWorker(
     };
   }
 
-  if (!spendEnergy(state, 1, now)) return noEnergy(prevState);
   const q = getStationQueue(chosen);
   q.push(entityId);
   chosen.workQueue = q;
@@ -1195,12 +887,9 @@ export const RESOURCE_YIELDS: Record<ResourceSize, { items: number; coins: numbe
   medium: { items: 2, coins: 6, xp: 8 },
   large: { items: 4, coins: 10, xp: 14 },
 };
-/** Energy spent per hit of the axe / pickaxe */
-export const CHOP_ENERGY_COST = 1;
-
 /**
  * The player's own axe / pickaxe hit on a wild tree or rock.
- * Each hit costs energy and gives a little XP; the last hit fells it and drops the loot.
+ * Each hit gives a little XP; the last hit fells it and drops the loot.
  */
 export function chopResource(prevState: ColonyState, entityId: string, now = Date.now()): EngineResult {
   const island0 = getActiveIsland(prevState);
@@ -1217,7 +906,6 @@ export function chopResource(prevState: ColonyState, entityId: string, now = Dat
     };
   }
   const state = cloneState(prevState);
-  if (!spendEnergy(state, CHOP_ENERGY_COST, now)) return noEnergy(prevState);
   const island = getActiveIsland(state);
   const target = island.entities.find((e) => e.id === entityId)!;
   const isTree = isNaturalTree(target.kind);
@@ -1451,8 +1139,6 @@ export function hammerConstruction(prevState: ColonyState, entityId: string): En
   if (!ent || !isUnderConstruction(ent)) {
     return { state: prevState, changed: false, events: [] };
   }
-  if (!spendEnergy(state, 1, Date.now())) return noEnergy(prevState);
-
   ent.buildStage = (ent.buildStage ?? 0) + 1;
   const maxStages = ent.buildMaxStages ?? 3;
   const events: GameFeedbackEvent[] = [];
@@ -1541,7 +1227,6 @@ export function harvestPlot(
     };
   }
 
-  if (!spendEnergy(state, 1, now)) return noEnergy(prevState);
   const def = CROPS[plot.cropId];
   state.resources[plot.cropId] = (state.resources[plot.cropId] ?? 0) + def.harvestYield;
   state.stats.cropsHarvested += 1;
@@ -1628,9 +1313,6 @@ export function placeBuilding(
       toast: `Потрібно ${def.costStone} каменю.`,
     };
   }
-
-  // Digging a plot is hands-on work and costs energy
-  if (kind === 'plot' && !spendEnergy(state, 1, Date.now())) return noEnergy(prevState);
 
   state.coins -= def.costCoins;
   state.resources.wood -= def.costWood;
@@ -2040,13 +1722,11 @@ export function adminGrantResources(
   for (const key of RESOURCE_ORDER) {
     state.resources[key] = (state.resources[key] ?? 0) + eachMaterial;
   }
-  state.energy = Math.max(getEnergy(state), MAX_ENERGY(state.level));
-  state.energyUpdatedAt = Date.now();
   return {
     state,
     changed: true,
     events: [makeEvent(0, 4, `+${coins} монет, +${rubies} руб.`, 'ruby', true)],
-    toast: `Адмін: видано +${coins} монет, +${rubies} рубінів, повну енергію і +${eachMaterial} кожного ресурсу!`,
+    toast: `Адмін: видано +${coins} монет, +${rubies} рубінів, +${eachMaterial} кожного ресурсу!`,
   };
 }
 

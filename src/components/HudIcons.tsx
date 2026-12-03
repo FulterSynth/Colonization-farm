@@ -79,21 +79,6 @@ export function RubyIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-export function EnergyIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <svg viewBox="0 0 28 28" fill="none" aria-hidden="true" {...props}>
-      <polygon
-        points="16,2 5.5,15.5 13,15.5 11.2,26 22.5,12 15,12"
-        fill="#44e58d"
-        stroke="#102b1a"
-        strokeWidth="2"
-        strokeLinejoin="round"
-      />
-      <polygon points="14.8,5.8 9.2,13.5 14,13.5" fill="#c2ffe0" />
-    </svg>
-  );
-}
-
 export function WoodIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>

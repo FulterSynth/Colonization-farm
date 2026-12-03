@@ -16,7 +16,6 @@ import {
   CROP_LIST,
   CROPS,
   formatSeconds,
-  MAX_ENERGY,
   RECIPE_LIST,
   RECIPES,
   RESOURCE_META,
@@ -26,8 +25,6 @@ import {
 import {
   formatDurationMmSs,
   getCookRemainingMs,
-  getEnergy,
-  getEnergyNextInMs,
   isCookReady,
   getCompletedPilesCount,
   getCropProgress,
@@ -57,7 +54,6 @@ import type {
 } from '../game/types';
 import {
   CoinIcon,
-  EnergyIcon,
   GoldenLevelStarIcon,
   RubyIcon,
   BarnIcon,
@@ -170,10 +166,6 @@ export function GameHud({
   muted,
   onToggleMute,
 }: GameHudProps) {
-  const energy = getEnergy(state, now);
-  const maxEnergy = MAX_ENERGY(state.level);
-  const energyNextMs = getEnergyNextInMs(state, now);
-  const shownEnergy = useTweenedNumber(energy);
   const shownCoins = useTweenedNumber(state.coins);
   const shownRubies = useTweenedNumber(state.rubies);
   const shownXp = useTweenedNumber(state.xp);
@@ -355,34 +347,6 @@ export function GameHud({
           className="pointer-events-auto flex flex-col items-end gap-4 max-w-[60vw] sm:max-w-none"
         >
           <div className="flex flex-wrap justify-end items-center gap-x-4 gap-y-2.5 sm:gap-5">
-            <button
-              type="button"
-              data-testid="hud-energy"
-              onClick={() => onOpenModal('energy')}
-              title={
-                energyNextMs > 0
-                  ? `Енергія. Наступна +1 через ${formatDurationMmSs(energyNextMs)}`
-                  : 'Енергія повна'
-              }
-              className={`hud-counter min-w-[86px] sm:min-w-[118px] cursor-pointer transition-transform hover:-translate-y-0.5 ${
-                energy <= 0 ? 'energy-empty' : ''
-              }`}
-            >
-              <span data-fly-target="energy" className="hud-counter-icon">
-                <EnergyIcon className="w-full h-full" />
-              </span>
-              <span className="flex-1 text-right text-sm sm:text-lg leading-none">
-                {shownEnergy}
-                <span className="text-[10px] sm:text-xs text-[#8a5a24]">/{maxEnergy}</span>
-              </span>
-              {energyNextMs > 0 && (
-                <span className="absolute -bottom-3.5 left-1/2 -translate-x-1/2 px-1.5 rounded-full bg-[#5a300b] text-[#ffe9a8] text-[9px] sm:text-[10px] font-black tabular-nums leading-[14px] whitespace-nowrap">
-                  +1 через {formatDurationMmSs(energyNextMs)}
-                </span>
-              )}
-              <span className="hud-plus">+</span>
-            </button>
-
             <div className="hud-counter min-w-[86px] sm:min-w-[116px]">
               <span data-fly-target="coins" className="hud-counter-icon">
                 <CoinIcon className="w-full h-full" />
@@ -516,7 +480,7 @@ export function GameHud({
           className="pointer-events-auto absolute bottom-28 left-1/2 z-20 flex items-center gap-2.5 pl-4 pr-2 py-2 max-w-[92vw] rounded-full bg-gradient-to-b from-[#fffdf5] to-[#f4e2bb] border-[3px] border-[#5a300b] shadow-[0_4px_0_#5a300b,0_12px_22px_rgba(0,0,0,0.35)] slide-up-in"
         >
           <span className="text-[#4a2507] font-black text-xs sm:text-sm">
-            {activeTool === 'dig' && 'Вскопка: натисніть на вільну землю, щоб створити грядку (20 монет, 1 дерево, 1 енергія)'}
+            {activeTool === 'dig' && 'Вскопка: натисніть на вільну землю, щоб створити грядку (20 монет, 1 дерево)'}
             {activeTool === 'move' && 'Переміщення: оберіть станцію або грядку на острові'}
             {activeTool === 'sell' && 'Продаж: оберіть станцію або грядку, щоб продати'}
             {activeTool === 'store' && 'На склад: оберіть станцію або грядку, щоб сховати'}
@@ -853,7 +817,7 @@ export function GameHud({
                 <div className="min-w-0">
                   <h3 className="font-black text-sm sm:text-base leading-tight text-[#3d210b]">Польова кухня</h3>
                   <p className="text-[11px] font-bold text-[#754f27]">
-                    Страви дають енергію або дорого продаються
+                    Страви дорого продаються на ринку
                   </p>
                 </div>
               </div>
@@ -934,9 +898,6 @@ export function GameHud({
                             <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
                               <Clock className="w-3 h-3" />
                               {formatSeconds(recipe.cookSec)}
-                            </span>
-                            <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
-                              <EnergyIcon className="w-3.5 h-3.5" />+{meta.energy}
                             </span>
                             <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
                               <CoinIcon className="w-3.5 h-3.5" />

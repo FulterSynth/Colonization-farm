@@ -7,7 +7,7 @@ import {
   QUEST_GIVERS,
 } from '../game/quests';
 import type { ColonyState, QuestGiverId } from '../game/types';
-import { CoinIcon, EnergyIcon, RubyIcon, XpStarIcon } from './HudIcons';
+import { CoinIcon, RubyIcon, XpStarIcon } from './HudIcons';
 
 /** Original cartoon portraits of the three quest givers */
 export function QuestGiverPortrait({ giver, className = 'w-12 h-12' }: { giver: QuestGiverId; className?: string }) {
@@ -199,12 +199,6 @@ export function QuestWindow({ state, questId, onClose, onClaim }: QuestWindowPro
                 <span className="price-tag">
                   <RubyIcon className="w-5 h-5" />
                   {r.rubies}
-                </span>
-              ) : null}
-              {r.energy ? (
-                <span className="price-tag">
-                  <EnergyIcon className="w-5 h-5" />
-                  {r.energy}
                 </span>
               ) : null}
             </div>

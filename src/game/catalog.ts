@@ -68,7 +68,7 @@ export type ResourceKind = 'material' | 'crop' | 'food';
 
 export const RESOURCE_META: Record<
   ResourceKey,
-  { name: string; sellValue: number; color: string; kind: ResourceKind; energy?: number }
+  { name: string; sellValue: number; color: string; kind: ResourceKind }
 > = {
   wood: { name: 'Деревина', sellValue: 6, color: '#9c6230', kind: 'material' },
   tropicalWood: { name: 'Тропічна деревина', sellValue: 9, color: '#c47b38', kind: 'material' },
@@ -78,10 +78,10 @@ export const RESOURCE_META: Record<
   potato: { name: 'Картопля', sellValue: 9, color: '#c8955a', kind: 'crop' },
   corn: { name: 'Кукурудза', sellValue: 18, color: '#ffd23a', kind: 'crop' },
   pumpkin: { name: 'Гарбуз', sellValue: 55, color: '#f08a24', kind: 'crop' },
-  bread: { name: 'Хліб', sellValue: 45, color: '#c98a3d', kind: 'food', energy: 5 },
-  potatoSoup: { name: 'Картопляна юшка', sellValue: 55, color: '#e0b25a', kind: 'food', energy: 8 },
-  cornPie: { name: 'Кукурудзяний пиріг', sellValue: 100, color: '#f2b53a', kind: 'food', energy: 12 },
-  pumpkinPorridge: { name: 'Гарбузова каша', sellValue: 170, color: '#f28c2a', kind: 'food', energy: 20 },
+  bread: { name: 'Хліб', sellValue: 45, color: '#c98a3d', kind: 'food' },
+  potatoSoup: { name: 'Картопляна юшка', sellValue: 55, color: '#e0b25a', kind: 'food' },
+  cornPie: { name: 'Кукурудзяний пиріг', sellValue: 100, color: '#f2b53a', kind: 'food' },
+  pumpkinPorridge: { name: 'Гарбузова каша', sellValue: 170, color: '#f28c2a', kind: 'food' },
 };
 
 export const CROPS: Record<CropId, CropDef> = {
@@ -137,7 +137,7 @@ export const CROPS: Record<CropId, CropDef> = {
 
 export const CROP_LIST: CropDef[] = [CROPS.wheat, CROPS.potato, CROPS.corn, CROPS.pumpkin];
 
-/** Field Kitchen recipes: crops -> dishes (eat for energy or sell for profit) */
+/** Field Kitchen recipes: crops -> dishes (sold for profit) */
 export const RECIPES: Record<FoodId, RecipeDef> = {
   bread: {
     id: 'bread',
@@ -179,11 +179,6 @@ export const RECIPE_LIST: RecipeDef[] = [
   RECIPES.cornPie,
   RECIPES.pumpkinPorridge,
 ];
-
-/* Energy: every hands-on action (dig, harvest, chop order, hammer) costs 1 energy. */
-export const ENERGY_REGEN_MS = 60 * 1000;
-export const ENERGY_REFILL_RUBY_COST = 5;
-export const MAX_ENERGY = (level: number): number => 25 + (level - 1) * 3;
 
 /** Market buildings */
 export const BUILDINGS: BuildingDef[] = [
@@ -244,7 +239,7 @@ export const BUILDINGS: BuildingDef[] = [
     kind: 'kitchen',
     name: 'Польова кухня',
     description:
-      'Кам’яна піч колоністів (2×2): пече хліб, варить юшку й кашу. Страви дають енергію або дорого продаються.',
+      'Кам’яна піч колоністів (2×2): пече хліб, варить юшку й кашу. Страви дорого продаються на ринку.',
     category: 'production',
     sizeW: 2,
     sizeD: 2,
