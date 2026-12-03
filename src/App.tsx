@@ -78,7 +78,7 @@ import {
   type PlayerAccount,
 } from './online/cloud';
 import { trackEvent } from './online/firebase';
-import { RESOURCE_META } from './game/catalog';
+import { isDecorKind, RESOURCE_META } from './game/catalog';
 import {
   IslandViewport,
   type FloatingPopup,
@@ -179,6 +179,8 @@ export function App() {
       const showFx = !visitRef.current || Boolean(opts.visitFx);
       if (res.changed) {
         setGameState(res.state);
+        // keep the ref fresh at once, so quick clicks (laying a row of decorations) build on each other
+        stateRef.current = res.state;
         saveColonyState(res.state);
 
         // Flying reward icons: from the button just clicked, or from the object on the island
@@ -474,6 +476,20 @@ export function App() {
         return;
       }
 
+      // Decorations go down at once, like in the old Flash farms: no walk and no building site
+      if (isDecorKind(buildModeKind)) {
+        applyEngineResult(
+          buildModeSource === 'stored'
+            ? placeStoredBuilding(stateRef.current, buildModeKind, gx, gz, buildRotation)
+            : placeBuilding(stateRef.current, buildModeKind, gx, gz, buildRotation),
+        );
+        if (buildModeSource !== 'buy') {
+          setBuildModeKind(null);
+          setBuildModeSource(null);
+        }
+        return;
+      }
+
       // Walk-Before-Action for digging plots or placing new/stored stations!
       const actionKind =
         buildModeKind === 'plot' && buildModeSource === 'buy'
@@ -495,7 +511,8 @@ export function App() {
         rotation: buildRotation,
       });
 
-      if (buildModeSource !== 'buy' || buildModeKind !== 'plot') {
+      // plots and decorations are usually laid in rows, so buying keeps the build mode on
+      if (buildModeSource !== 'buy' || !(buildModeKind === 'plot' || isDecorKind(buildModeKind))) {
         setBuildModeKind(null);
         setBuildModeSource(null);
       }

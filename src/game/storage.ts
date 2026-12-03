@@ -30,6 +30,11 @@ const VALID_ENTITY_KINDS = new Set<EntityKind>([
   'lumberjack_hut',
   'stonecutter_camp',
   'kitchen',
+  'decor_path',
+  'decor_hedge',
+  'decor_flowers',
+  'decor_fence',
+  'decor_flag',
 ]);
 
 function sanitizeStoredItems(raw: unknown): StationStoredItem[] {

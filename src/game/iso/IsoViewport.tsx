@@ -791,7 +791,7 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
           scale: look?.scale ?? 1,
           natural,
           tree: natural && ent.kind.startsWith('tree_'),
-          flat: ent.kind === 'plot' && !isUnderConstruction(ent),
+          flat: (ent.kind === 'plot' || ent.kind === 'decor_path') && !isUnderConstruction(ent),
           wobble: syncedOnce ? 1 : 0,
           sway: (look?.variant ?? 0) * 1.7 + cx * 0.3,
         });

@@ -60,6 +60,7 @@ import {
 import {
   buildCollisionGrid,
   canWorkerReachEntity,
+  isEntitySolidObstacle,
   findStrictWalkPath,
   findWalkPath,
 } from './pathfinding';
@@ -71,7 +72,17 @@ test('catalog: 4 crops, 4 dishes, kitchen in the market, no quests and no rubies
   );
   assert.deepEqual(
     BUILDINGS.map((b) => b.kind),
-    ['lumberjack_hut', 'stonecutter_camp', 'plot', 'kitchen'],
+    [
+      'lumberjack_hut',
+      'stonecutter_camp',
+      'plot',
+      'kitchen',
+      'decor_path',
+      'decor_hedge',
+      'decor_flowers',
+      'decor_fence',
+      'decor_flag',
+    ],
   );
   for (const key of RESOURCE_ORDER) assert.ok(RESOURCE_META[key], `meta for ${key}`);
   for (const r of RECIPE_LIST) {
@@ -572,6 +583,35 @@ test('building collision routes around 3x3 stations while walking across farm pl
   assert.equal(sold.changed, true);
   const placed = placeBuilding(st, 'plot', -2, 4, 0);
   assert.equal(placed.changed, true);
+});
+
+test('decorations: 1x1, placed at once for their price; a sand path can be walked on, a hedge cannot', () => {
+  const st = { ...createInitialState('Садівник'), coins: 500, level: 3 };
+  const decor = BUILDINGS.filter((b) => b.category === 'decor');
+  assert.equal(decor.length, 5);
+  for (const def of decor) {
+    assert.deepEqual(getEffectiveFootprint(def.kind), { w: 1, d: 1 });
+    assert.equal(def.buildStages, 0, `${def.kind} needs no building site`);
+  }
+  const pathDef = decor.find((b) => b.kind === 'decor_path')!;
+  const laid = placeBuilding(st, 'decor_path', -2, 4, 0);
+  assert.equal(laid.changed, true);
+  assert.equal(laid.state.coins, 500 - pathDef.costCoins);
+  const path = laid.state.islands.home.entities.find((e) => e.kind === 'decor_path')!;
+  assert.ok(path);
+  assert.equal(isEntitySolidObstacle(path), false);
+  // the next tile of a row goes right beside it, and the same cell cannot be used twice
+  assert.equal(placeBuilding(laid.state, 'decor_path', -2, 4, 0).changed, false);
+  const row = placeBuilding(laid.state, 'decor_path', -1, 4, 0);
+  assert.equal(row.changed, true);
+  const hedge = placeBuilding(row.state, 'decor_hedge', -2, 5, 0);
+  assert.equal(hedge.changed, true);
+  assert.equal(isEntitySolidObstacle(hedge.state.islands.home.entities.find((e) => e.kind === 'decor_hedge')!), true);
+  // the colony flag waits for level 2
+  assert.equal(placeBuilding({ ...st, level: 1 }, 'decor_flag', 0, 4, 0).changed, false);
+  // a stored decoration survives a save round trip
+  const saved = parseColonyState(JSON.stringify(hedge.state));
+  assert.ok(saved?.islands.home.entities.some((e) => e.kind === 'decor_hedge'));
 });
 
 test('exclusive Fulter admin permissions & 3/3 pile lounger admin controls', () => {

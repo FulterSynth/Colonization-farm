@@ -29,12 +29,12 @@ function inGrid(gx: number, gz: number): boolean {
 }
 
 /**
- * Farm plots ('plot') are explicitly walkable so the Hero and Workers can walk across
- * garden beds, whereas ALL buildings, stations, trees, and rocks have solid collision
+ * Farm plots ('plot') and sand paths are explicitly walkable so the Hero and Workers can walk across
+ * them, whereas ALL buildings, stations, trees, rocks and the other decorations have solid collision
  * that characters MUST strictly route around without touching or clipping!
  */
 export function isEntitySolidObstacle(entity: MapEntity): boolean {
-  return entity.kind !== 'plot';
+  return entity.kind !== 'plot' && entity.kind !== 'decor_path';
 }
 
 /**
@@ -528,7 +528,7 @@ export function findFootprintApproachPoint(
   fromX: number,
   fromZ: number,
 ): WorldPoint {
-  if (kind === 'plot') {
+  if (kind === 'plot' || kind === 'decor_path') {
     return getEntityFootprintCenter(gx, gz, kind, rotation);
   }
   const fp = getEffectiveFootprint(kind, rotation);

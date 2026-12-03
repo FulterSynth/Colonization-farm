@@ -285,16 +285,41 @@ function tileFor(kind: TextureKind, k: number): { tile: HTMLCanvasElement; q: nu
 /**
  * Lays the texture over the current path (clipped to it) with an overlay blend.
  * The path must already be set on ctx; (ox, oy) shifts the tile so neighbours don't line up.
+ * With atop, only pixels that are already painted change (for a path that is wider than the art).
  */
-export function textureFill(ctx: Ctx, kind: TextureKind, alpha: number, ox = 0, oy = 0): void {
+export function textureFill(ctx: Ctx, kind: TextureKind, alpha: number, ox = 0, oy = 0, atop = false): void {
   if (alpha <= 0) return;
   const m = ctx.getTransform();
   const k = Math.hypot(m.a, m.b) || 1;
   const { tile } = tileFor(kind, k);
-  const pat = ctx.createPattern(tile, 'repeat');
-  if (!pat) return;
   const T = TILE[kind];
   const sc = T / tile.width;
+  if (atop) {
+    // the texture, cut to the art painted so far, then blended over it
+    const src = ctx.canvas;
+    const tmp = document.createElement('canvas');
+    tmp.width = src.width;
+    tmp.height = src.height;
+    const t = tmp.getContext('2d')!;
+    t.drawImage(src, 0, 0);
+    t.globalCompositeOperation = 'source-in';
+    t.setTransform(m);
+    const pat = t.createPattern(tile, 'repeat');
+    if (!pat) return;
+    pat.setTransform(new DOMMatrix([sc, 0, 0, sc, ox, oy]));
+    t.fillStyle = pat;
+    t.fillRect(-400, -400, 800, 800);
+    ctx.save();
+    ctx.clip();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'overlay';
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(tmp, 0, 0);
+    ctx.restore();
+    return;
+  }
+  const pat = ctx.createPattern(tile, 'repeat');
+  if (!pat) return;
   pat.setTransform(new DOMMatrix([sc, 0, 0, sc, ox, oy]));
   ctx.save();
   ctx.clip();

@@ -24,7 +24,12 @@ export type EntityKind =
   | 'plot'
   | 'lumberjack_hut'
   | 'stonecutter_camp'
-  | 'kitchen';
+  | 'kitchen'
+  | 'decor_path'
+  | 'decor_hedge'
+  | 'decor_flowers'
+  | 'decor_fence'
+  | 'decor_flag';
 
 export type RotationStep = 0 | 1 | 2 | 3;
 
@@ -138,7 +143,7 @@ export interface BuildingDef {
   kind: EntityKind;
   name: string;
   description: string;
-  category: 'worker' | 'farm' | 'production';
+  category: 'worker' | 'farm' | 'production' | 'decor';
   sizeW: number;
   sizeD: number;
   costCoins: number;

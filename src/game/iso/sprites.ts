@@ -3,7 +3,7 @@
  * Sprites are re-drawn as vectors at the screen's real scale, so outlines stay crisp when zooming;
  * while a new zoom level is being baked, the old bitmap is shown stretched for a moment.
  */
-import { getEffectiveFootprint } from '../catalog';
+import { getEffectiveFootprint, isDecorKind } from '../catalog';
 import { getStationStoredItems, isUnderConstruction } from '../engine';
 import type { EntityKind, MapEntity, ResourceSize, RotationStep } from '../types';
 import {
@@ -16,7 +16,9 @@ import {
   drawStoneYard,
   kitchenStatusOf,
 } from './buildingArt';
+import { DECOR_VARIANTS, decorBounds, drawDecor } from './decorArt';
 import { hashString } from './iso';
+import type { LightOpts } from './lighting';
 import { drawGoldGlints, drawNature, NATURE_VARIANTS, natureBounds } from './natureArt';
 import { bakeSprite, tintSprite, type Ctx, type Sprite, type SpriteBounds } from './paint';
 
@@ -25,6 +27,8 @@ export interface SpriteSpec {
   bounds: SpriteBounds;
   draw: (ctx: Ctx) => void;
   after?: (ctx: Ctx) => void;
+  /** how the baker lights the picture (false: flat, e.g. a path tile that must join its neighbours) */
+  light?: LightOpts | false;
 }
 
 export function isNaturalKind(kind: EntityKind): boolean {
@@ -70,11 +74,27 @@ export function natureSpec(kind: EntityKind, size: ResourceSize, variant: number
   };
 }
 
+export function decorSpec(kind: EntityKind, variant: number): SpriteSpec {
+  return {
+    key: `d:${kind}:${variant}`,
+    bounds: decorBounds(kind),
+    draw: (ctx) => drawDecor(ctx, kind, variant),
+    light: kind === 'decor_path' ? false : undefined,
+  };
+}
+
+/** Which look of a decoration an entity shows (flower colour, hedge shape), fixed by its id */
+export function decorVariant(ent: Pick<MapEntity, 'id' | 'kind'>): number {
+  const n = DECOR_VARIANTS[ent.kind] ?? 1;
+  return hashString(ent.id) % n;
+}
+
 export function buildingSpec(
   kind: EntityKind,
   rot: RotationStep,
   opts: { stored?: MapEntity['storedItems']; storedKey?: string; crop?: MapEntity['cropId']; stage?: 0 | 1 | 2 | 3; kitchen?: 'idle' | 'cooking' | 'ready'; dish?: MapEntity['cookRecipeId'] } = {},
 ): SpriteSpec {
+  if (isDecorKind(kind)) return decorSpec(kind, 0);
   switch (kind) {
     // Buildings are always drawn facing left; facing right is the same picture mirrored when drawn
     case 'plot':
@@ -123,6 +143,7 @@ export function entitySpec(ent: MapEntity, now: number): SpriteSpec {
   if (isNaturalKind(ent.kind)) {
     return natureSpec(ent.kind, ent.size ?? 'medium', naturalLook(ent).variant);
   }
+  if (isDecorKind(ent.kind)) return decorSpec(ent.kind, decorVariant(ent));
   switch (ent.kind) {
     case 'plot':
       return buildingSpec('plot', rot, { crop: ent.cropId, stage: cropStageOf(ent.cropId, ent.plantedAt, now) });
@@ -199,7 +220,7 @@ export class SpriteCache {
       }
       if (best) return best;
     }
-    const s = bakeSprite(spec.draw, spec.bounds, l, { after: spec.after });
+    const s = bakeSprite(spec.draw, spec.bounds, l, { after: spec.after, light: spec.light });
     m.set(spec.key, s);
     return s;
   }

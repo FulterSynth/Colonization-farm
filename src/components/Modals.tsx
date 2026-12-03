@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import {
   Check,
   Coins,
@@ -12,16 +11,9 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
-import {
-  BUILDING_BY_KIND,
-  BUILDINGS,
-  RESOURCE_META,
-  RESOURCE_ORDER,
-} from '../game/catalog';
 import { isAdminPlayerName } from '../game/engine';
 import type { ActiveModal, ColonyState, EntityKind, ResourceKey } from '../game/types';
-import { CoinIcon, StoneIcon, WoodIcon } from './HudIcons';
-import { BuildingIllustration, ResourceIllustration } from './ShopIllustrations';
+import { MarketWindow } from './MarketWindow';
 
 interface ModalsProps {
   modal: ActiveModal;
@@ -55,30 +47,24 @@ export function Modals({
   onSellResource,
   onAdminAction,
 }: ModalsProps) {
-  const [shopTab, setShopTab] = useState<'buy' | 'sell'>('buy');
-  const [shopCat, setShopCat] = useState<'all' | 'worker' | 'farm' | 'production'>('all');
-  const [storageTab, setStorageTab] = useState<'resources' | 'buildings'>('resources');
-
   if (!modal) return null;
+
+  if (modal === 'shop' || modal === 'storage') {
+    return (
+      <MarketWindow
+        mode={modal}
+        state={state}
+        onClose={onClose}
+        onStartBuild={onStartBuild}
+        onStartPlaceStored={onStartPlaceStored}
+        onSellResource={onSellResource}
+      />
+    );
+  }
 
   const isAdmin = isAdminPlayerName(state.playerName);
   const stopBg = (e: React.MouseEvent | React.PointerEvent) => e.stopPropagation();
-
-  const title =
-    modal === 'shop'
-      ? 'Ринок'
-      : modal === 'storage'
-        ? 'Склад'
-        : 'Адмін-панель';
-  const stockedKeys = RESOURCE_ORDER.filter((k) => (state.resources[k] ?? 0) > 0);
-
-  const filteredBuildings = BUILDINGS.filter((b) =>
-    shopCat === 'all' ? true : b.category === shopCat,
-  );
-
-  const storedBuildingEntries = (Object.entries(state.storedBuildings ?? {}) as Array<
-    [EntityKind, number]
-  >).filter(([, qty]) => qty > 0);
+  const title = 'Адмін-панель';
 
   return (
     <div
@@ -92,16 +78,8 @@ export function Modals({
         onClick={stopBg}
         className="relative w-full max-w-2xl max-h-[84vh] mt-8 flex flex-col wood-frame !pt-10 pop-in"
       >
-        <div
-          className={`absolute -top-7 left-1/2 -translate-x-1/2 z-10 ribbon ${
-            modal === 'shop'
-              ? 'ribbon-green'
-              : modal === 'storage'
-                ? 'ribbon-blue'
-                : 'ribbon-purple'
-          }`}
-        >
-          {modal === 'admin' && <Crown className="w-6 h-6 text-[#ffe14d] drop-shadow-[0_2px_0_#36095e]" />}
+        <div className="absolute -top-7 left-1/2 -translate-x-1/2 z-10 ribbon ribbon-purple">
+          <Crown className="w-6 h-6 text-[#ffe14d] drop-shadow-[0_2px_0_#36095e]" />
           <h2 className="toon-text text-xl sm:text-2xl whitespace-nowrap">{title}</h2>
         </div>
 
@@ -116,275 +94,6 @@ export function Modals({
         </button>
 
         <div className="flex-1 overflow-y-auto colony-scroll parchment p-3 sm:p-4">
-          {/* ==================== MARKET (РИНОК) ==================== */}
-          {modal === 'shop' && (
-            <div>
-              {/* Top Tabs: Buy / Sell */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b-2 border-dashed border-[#d9b47a]">
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setShopTab('buy')}
-                    className={`tab-wood ${shopTab === 'buy' ? 'tab-wood-active' : ''}`}
-                  >
-                    Купити
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShopTab('sell')}
-                    className={`tab-wood ${shopTab === 'sell' ? 'tab-wood-active' : ''}`}
-                  >
-                    Продаж ресурсів
-                  </button>
-                </div>
-
-                {shopTab === 'buy' && (
-                  <div className="flex items-center gap-1">
-                    {(
-                      [
-                        { id: 'all', label: 'Усі' },
-                        { id: 'worker', label: 'Помічники' },
-                        { id: 'farm', label: 'Ферма' },
-                        { id: 'production', label: 'Кухня' },
-                      ] as const
-                    ).map((cat) => (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        onClick={() => setShopCat(cat.id)}
-                        className={`tab-wood !px-3 !py-1 !text-xs ${shopCat === cat.id ? 'tab-wood-active' : ''}`}
-                      >
-                        {cat.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {shopTab === 'buy' ? (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
-                  {filteredBuildings.map((b) => {
-                    const lockedLevel = (b.unlockLevel ?? 1) > state.level ? b.unlockLevel : null;
-                    const affordable =
-                      !lockedLevel &&
-                      state.coins >= b.costCoins &&
-                      state.resources.wood >= b.costWood &&
-                      state.resources.stone >= b.costStone;
-                    return (
-                      <div
-                        key={b.kind}
-                        data-testid={`shop-item-${b.kind}`}
-                        className="farm-card flex flex-col justify-between p-2.5"
-                      >
-                        <div>
-                          <div className="farm-card-art h-28 flex items-center justify-center">
-                            <BuildingIllustration kind={b.kind} className="w-24 h-24" />
-                          </div>
-                          <h3 className="mt-2 font-black text-base text-[#4a2507] leading-tight">{b.name}</h3>
-                          <p className="mt-0.5 text-[11px] font-semibold text-[#6e4a22] leading-snug">
-                            {b.description}
-                          </p>
-                        </div>
-
-                        <div className="mt-3">
-                          <div className="flex flex-wrap items-center gap-1.5 mb-2.5">
-                            <span
-                              className={`price-tag ${state.coins >= b.costCoins ? '' : 'price-tag-bad'}`}
-                            >
-                              <CoinIcon className="w-5 h-5" />
-                              {b.costCoins}
-                            </span>
-                            {b.costWood > 0 && (
-                              <span
-                                className={`price-tag ${state.resources.wood >= b.costWood ? '' : 'price-tag-bad'}`}
-                              >
-                                <WoodIcon className="w-5 h-5" />
-                                {b.costWood}
-                              </span>
-                            )}
-                            {b.costStone > 0 && (
-                              <span
-                                className={`price-tag ${state.resources.stone >= b.costStone ? '' : 'price-tag-bad'}`}
-                              >
-                                <StoneIcon className="w-5 h-5" />
-                                {b.costStone}
-                              </span>
-                            )}
-                          </div>
-
-                          <button
-                            type="button"
-                            disabled={!affordable}
-                            onClick={() => onStartBuild(b.kind)}
-                            className="jelly jelly-green w-full py-2 text-sm"
-                          >
-                            {lockedLevel ? `Рівень ${lockedLevel}` : 'Купити'}
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-3">
-                  {stockedKeys.length === 0 && (
-                    <div className="sm:col-span-2 py-8 text-center text-sm font-bold text-[#754f27]">
-                      Склад порожній — зберіть урожай або ресурси!
-                    </div>
-                  )}
-                  {stockedKeys.map((key) => {
-                    const meta = RESOURCE_META[key];
-                    const have = state.resources[key] ?? 0;
-                    return (
-                      <div
-                        key={key}
-                        className="farm-card flex items-center justify-between gap-2.5 p-2.5"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="farm-card-art w-16 h-16 flex items-center justify-center shrink-0">
-                            <ResourceIllustration resourceKey={key} className="w-13 h-13" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="font-black text-sm text-[#381d07] leading-tight">
-                              {meta.name}
-                            </div>
-                            <div className="text-xs font-bold text-[#754f27]">
-                              На складі: <strong className="text-[#381d07]">{have}</strong>
-                            </div>
-                            <div className="flex items-center gap-1 text-[11px] font-black text-[#9e620c]">
-                              <CoinIcon className="w-3.5 h-3.5" />
-                              {meta.sellValue} / шт.
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-col gap-1 shrink-0">
-                          <button
-                            type="button"
-                            disabled={have < 1}
-                            onClick={() => onSellResource(key, 1)}
-                            className="jelly jelly-orange px-3 py-1 text-xs"
-                          >
-                            Продати ×1
-                          </button>
-                          <button
-                            type="button"
-                            disabled={have < 1}
-                            onClick={() => onSellResource(key, have)}
-                            className="jelly jelly-wood px-3 py-1 text-[11px]"
-                          >
-                            Все ({have * meta.sellValue})
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* ==================== STORAGE (СКЛАД) ==================== */}
-          {modal === 'storage' && (
-            <div>
-              <div className="flex items-center gap-2 pb-3 border-b-2 border-dashed border-[#d9b47a]">
-                <button
-                  type="button"
-                  onClick={() => setStorageTab('resources')}
-                  className={`tab-wood ${storageTab === 'resources' ? 'tab-wood-active' : ''}`}
-                >
-                  Ресурси ({stockedKeys.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStorageTab('buildings')}
-                  className={`tab-wood ${storageTab === 'buildings' ? 'tab-wood-active' : ''}`}
-                >
-                  Споруди ({storedBuildingEntries.reduce((a, [, q]) => a + q, 0)})
-                </button>
-              </div>
-
-              {storageTab === 'resources' ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-3">
-                  {stockedKeys.length === 0 && (
-                    <div className="sm:col-span-2 py-8 text-center text-sm font-bold text-[#754f27]">
-                      Склад порожній — зберіть урожай або ресурси!
-                    </div>
-                  )}
-                  {stockedKeys.map((key) => {
-                    const meta = RESOURCE_META[key];
-                    const have = state.resources[key] ?? 0;
-                    return (
-                      <div
-                        key={key}
-                        data-testid={`storage-res-${key}`}
-                        className="farm-card flex items-center justify-between gap-2.5 p-2.5"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="farm-card-art w-16 h-16 flex items-center justify-center shrink-0">
-                            <ResourceIllustration resourceKey={key} className="w-13 h-13" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="font-black text-sm text-[#381d07] leading-tight">
-                              {meta.name}
-                            </div>
-                            <div className="text-xl font-black text-[#4f2c0d] tabular-nums leading-tight whitespace-nowrap">
-                              {have} шт.
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-col gap-1 shrink-0">
-                          <button
-                            type="button"
-                            disabled={have < 1}
-                            onClick={() => onSellResource(key, 1)}
-                            className="jelly jelly-orange px-3 py-1.5 text-xs"
-                          >
-                            Продати <CoinIcon className="w-4 h-4" />
-                            {meta.sellValue}
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : storedBuildingEntries.length === 0 ? (
-                <div className="mt-4 py-8 px-4 text-center rounded-2xl bg-white/60 border-[3px] border-dashed border-[#d9b47a] text-sm font-bold text-[#754f27]">
-                  На складі поки немає схованих споруд. Використайте іконку «На склад» знизу ліворуч!
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
-                  {storedBuildingEntries.map(([kind, qty]) => {
-                    const def = BUILDING_BY_KIND[kind];
-                    if (!def) return null;
-                    return (
-                      <div
-                        key={kind}
-                        className="farm-card flex flex-col justify-between p-2.5"
-                      >
-                        <div>
-                          <div className="farm-card-art h-24 flex items-center justify-center">
-                            <BuildingIllustration kind={kind} className="w-20 h-20" />
-                          </div>
-                          <div className="mt-2 font-black text-sm text-[#381d07]">{def.name}</div>
-                          <div className="text-xs font-bold text-[#754f27]">На складі: {qty} шт.</div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => onStartPlaceStored(kind)}
-                          className="jelly jelly-green mt-2.5 w-full py-2 text-sm"
-                        >
-                          Виставити
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-
           {/* ==================== ADMIN PANEL (EXCLUSIVE TO FULTER) ==================== */}
           {modal === 'admin' && (
             <div>

@@ -2,6 +2,8 @@
  * Shop and HUD pictures, drawn with the same Flash-style art as the island and cached as PNG data URLs.
  */
 import type { CropId, EntityKind, ResourceKey, StationStoredItem } from '../types';
+import { isDecorKind } from '../catalog';
+import { decorPreviewBounds, drawDecorPreview } from './decorArt';
 import { bakeSprite, makeCanvas, type Sprite, type SpriteBounds } from './paint';
 import { drawResourceIcon, RESOURCE_ICON_BOUNDS } from './resourceArt';
 import { buildingSpec } from './sprites';
@@ -51,19 +53,22 @@ function memo(key: string, make: () => string): string | null {
 
 export function getBuildingPreviewUrl(kind: EntityKind): string | null {
   return memo(`b:${kind}`, () => {
+    if (isDecorKind(kind)) {
+      return toUrl(fitBake((ctx) => drawDecorPreview(ctx, kind), decorPreviewBounds(kind), kind === 'decor_flag' ? 0.92 : 0.96, 0));
+    }
     let spec;
     if (kind === 'plot') spec = buildingSpec('plot', 0, { crop: 'wheat', stage: 3 });
     else if (kind === 'lumberjack_hut') spec = buildingSpec(kind, 0, { stored: LUMBER_PREVIEW, storedKey: 'preview' });
     else if (kind === 'stonecutter_camp') spec = buildingSpec(kind, 0, { stored: STONE_PREVIEW, storedKey: 'preview' });
     else spec = buildingSpec('kitchen', 0, { kitchen: 'ready', dish: 'bread' });
-    return toUrl(fitBake(spec.draw, spec.bounds, 0.96, 1.7));
+    return toUrl(fitBake(spec.draw, spec.bounds, 0.96, 0));
   });
 }
 
 export function getCropPreviewUrl(cropId: CropId): string | null {
   return memo(`c:${cropId}`, () => {
     const spec = buildingSpec('plot', 0, { crop: cropId, stage: 3 });
-    return toUrl(fitBake(spec.draw, spec.bounds, 0.96, 1.7));
+    return toUrl(fitBake(spec.draw, spec.bounds, 0.96, 0));
   });
 }
 

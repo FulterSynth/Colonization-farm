@@ -25,7 +25,17 @@ export const ENTITY_FOOTPRINTS: Record<EntityKind, { w: number; d: number }> = {
   lumberjack_hut: { w: 3, d: 3 },
   stonecutter_camp: { w: 3, d: 3 },
   kitchen: { w: 2, d: 2 },
+  decor_path: { w: 1, d: 1 },
+  decor_hedge: { w: 1, d: 1 },
+  decor_flowers: { w: 1, d: 1 },
+  decor_fence: { w: 1, d: 1 },
+  decor_flag: { w: 1, d: 1 },
 };
+
+/** Decorations: they only make the island pretty (no work, no crops) */
+export function isDecorKind(kind: EntityKind): boolean {
+  return kind.startsWith('decor_');
+}
 
 export function getEffectiveFootprint(
   kind: EntityKind,
@@ -180,6 +190,35 @@ export const RECIPE_LIST: RecipeDef[] = [
   RECIPES.pumpkinPorridge,
 ];
 
+/** A 1x1 decoration sold in the market's Decor tab */
+const decor = (
+  kind: EntityKind,
+  name: string,
+  description: string,
+  costCoins: number,
+  costWood: number,
+  xpReward: number,
+  sellCoins: number,
+  unlockLevel = 1,
+): BuildingDef => ({
+  kind,
+  name,
+  description,
+  category: 'decor',
+  sizeW: 1,
+  sizeD: 1,
+  costCoins,
+  costWood,
+  costStone: 0,
+  buildStages: 0,
+  xpReward,
+  sellCoins,
+  canStore: true,
+  canMove: true,
+  canSell: true,
+  unlockLevel,
+});
+
 /** Market buildings */
 export const BUILDINGS: BuildingDef[] = [
   {
@@ -254,6 +293,12 @@ export const BUILDINGS: BuildingDef[] = [
     canSell: true,
     unlockLevel: 2,
   },
+  // decorations
+  decor('decor_path', 'Піщана доріжка', 'Клаптик утоптаного піску. Став кілька поруч, і вийде стежка, якою ходять колоністи.', 4, 0, 1, 1),
+  decor('decor_hedge', 'Живопліт', 'Підстрижений кущ-кубик. Ряд таких кущів робить охайну зелену огорожу.', 12, 0, 2, 5),
+  decor('decor_flowers', 'Клумба', 'Квіти в кам’яній облямівці. Кожна клумба цвіте своїм кольором.', 18, 0, 3, 8),
+  decor('decor_fence', 'Тин', 'Плетений паркан з лози, як у справжніх поселенців. Повертай, щоб іти в інший бік.', 6, 1, 1, 3),
+  decor('decor_flag', 'Прапор колонії', 'Високий стяг з пальмою: видно здалеку, що тут живуть колоністи.', 60, 2, 8, 25, 2),
 ];
 
 export const BUILDING_BY_KIND: Partial<Record<EntityKind, BuildingDef>> = Object.fromEntries(
