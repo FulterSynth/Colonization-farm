@@ -1,5 +1,5 @@
 import { RECIPES, CROPS, RESOURCE_ORDER } from './catalog';
-import { createInitialState, growHomeNature, isWorkerStation } from './engine';
+import { createInitialState, growHomeNature, isWorkerStation, openHomeTrails } from './engine';
 import { isNaturalKind } from './nature';
 import { syncQuests } from './quests';
 import type { ColonyState, CropId, EntityKind, FoodId, StationStoredItem } from './types';
@@ -7,7 +7,7 @@ import type { ColonyState, CropId, EntityKind, FoodId, StationStoredItem } from 
 /** Pre-accounts save (one per browser). Adopted by the first account registered in this browser. */
 export const LEGACY_STORAGE_KEY = 'ostriv_kolonistiv_vizor_v9';
 const SAVE_PREFIX = 'ostriv_kolonistiv_save_';
-const SAVE_VERSION = 12;
+const SAVE_VERSION = 13;
 
 /** Every account keeps its own island; the active slot is chosen after login. */
 let activeSaveKey: string | null = null;
@@ -53,7 +53,7 @@ function num(v: unknown, fallback: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
 }
 
-/** Parses and repairs a saved game. Accepts saves from versions 8–12. */
+/** Parses and repairs a saved game. Accepts saves from versions 8–13. */
 export function parseColonyState(raw: string | null): ColonyState | null {
   try {
     if (!raw) return null;
@@ -177,6 +177,9 @@ export function parseColonyState(raw: string | null): ColonyState | null {
             : e,
         );
       state.islands.home = { ...state.islands.home, entities: [...fixed, ...growHomeNature(fixed)] };
+    } else if (parsed.version < 13) {
+      // v13: only helpers work trees and rocks, so none may be boxed in by its neighbours
+      state.islands.home = { ...state.islands.home, entities: openHomeTrails(state.islands.home.entities) };
     }
 
     // Energy was removed from the game: drop the leftover fields from older saves

@@ -9,6 +9,8 @@ import {
   isCookReady,
   getStationQueue,
   getStationStoredItems,
+  getWorkerRemainingMs,
+  WORKER_HARVEST_DURATION_MS,
   isEntityOnLockedCliff,
   isStationFull,
   isUnderConstruction,
@@ -83,9 +85,9 @@ export interface ResourceBarProjection {
   kind: 'tree' | 'rock';
   hp: number;
   maxHp: number;
-  /** hits the hero still has queued on it (including the one in progress) */
+  /** hits a helper still has ordered on it (all of its hp while it sits in a worker queue) */
   pending: number;
-  /** 0..1 progress of the swing in progress, 0 if none */
+  /** 0..1 progress of the helper's current hit on it, 0 if none */
   progress: number;
   hovered: boolean;
   screenX: number;
@@ -134,7 +136,6 @@ const _color = new THREE.Color();
 // True Vizor isometric elevation angle (~35.26 deg) framed cleanly for the expanded island
 const ISO_ELEVATION = Math.atan(Math.SQRT1_2);
 /** How long one axe / pickaxe hit takes the hero */
-const HERO_CHOP_SECONDS = 1.2;
 const ISO_DISTANCE = 62;
 const FRUSTUM_SIZE = 29.8;
 
@@ -1014,18 +1015,6 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
       }
 
       function enqueueHeroTask(task: HeroQueuedTask): void {
-        if (task.actionKind === 'chop' && task.targetEntityId) {
-          const st = stateRef.current;
-          const ent = st.islands[st.activeIsland].entities.find((e) => e.id === task.targetEntityId);
-          if (!ent) return;
-          const queued =
-            (heroActiveTask?.targetEntityId === ent.id ? 1 : 0) +
-            heroTaskQueue.filter((q) => q.targetEntityId === ent.id).length;
-          if (queued >= ent.hp) return;
-          heroTaskQueue.push(task);
-          if (!heroActiveTask) startNextHeroTask();
-          return;
-        }
         // Avoid duplicate queueing for the exact same entity or build tile
         const already =
           (heroActiveTask &&
@@ -1566,18 +1555,18 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
         if (!cb) return;
         const st = stateRef.current;
         const island = st.islands[st.activeIsland];
-        const pending = new Map<string, number>();
-        const addPending = (t: HeroQueuedTask | null) => {
-          if (t && t.actionKind === 'chop' && t.targetEntityId) {
-            pending.set(t.targetEntityId, (pending.get(t.targetEntityId) ?? 0) + 1);
+        // Trees / rocks ordered to a helper, and how far the helper's current hit has got
+        const queuedIds = new Set<string>();
+        const hitProgress = new Map<string, number>();
+        const nowMs = Date.now();
+        for (const st of island.entities) {
+          if (!isWorkerStation(st.kind)) continue;
+          for (const id of getStationQueue(st)) queuedIds.add(id);
+          if (st.activeTargetId && st.harvestStartedAt) {
+            const left = getWorkerRemainingMs(st, nowMs);
+            hitProgress.set(st.activeTargetId, 1 - left / WORKER_HARVEST_DURATION_MS);
           }
-        };
-        addPending(heroActiveTask);
-        heroTaskQueue.forEach(addPending);
-        const activeChopId =
-          heroActiveTask?.actionKind === 'chop' && heroActionPhase === 'acting'
-            ? heroActiveTask.targetEntityId
-            : null;
+        }
 
         const bars: ResourceBarProjection[] = [];
         if (phaseRef.current === 'playing') {
@@ -1586,7 +1575,7 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
             const isTree = ent.kind.startsWith('tree_');
             if (!isTree && !ent.kind.startsWith('rock_')) continue;
             const hovered = ent.id === hoveredEntityId;
-            const p = pending.get(ent.id) ?? 0;
+            const p = queuedIds.has(ent.id) ? ent.hp : 0;
             if (!hovered && p === 0 && ent.hp >= ent.maxHp) continue;
             const [wx, wz] = entityWorldCenter(ent.gx, ent.gz, ent.kind, ent.rotation ?? 0, ent.size);
             const hOffset = isTree
@@ -1609,7 +1598,7 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
               hp: ent.hp,
               maxHp: ent.maxHp,
               pending: p,
-              progress: ent.id === activeChopId ? Math.min(1, heroActionTimer / HERO_CHOP_SECONDS) : 0,
+              progress: Math.max(0, Math.min(1, hitProgress.get(ent.id) ?? 0)),
               hovered,
               screenX: Math.round(((_vec3.x + 1) / 2) * rect.width),
               screenY: Math.round(((-_vec3.y + 1) / 2) * rect.height),
@@ -2625,32 +2614,15 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
             heroActiveTask.actionKind === 'hammer' ||
             heroActiveTask.actionKind === 'build' ||
             heroActiveTask.actionKind === 'place_stored';
-          const isChop = heroActiveTask.actionKind === 'chop';
-          const chopsRock = isChop && /^rock_/.test(
-            stateRef.current.islands[stateRef.current.activeIsland].entities.find(
-              (e) => e.id === heroActiveTask!.targetEntityId,
-            )?.kind ?? '',
-          );
           if (heroShovel) heroShovel.visible = useShovel;
           if (heroHammer) heroHammer.visible = useHammer;
-          if (heroAxe) heroAxe.visible = isChop && !chopsRock;
-          if (heroPick) heroPick.visible = isChop && chopsRock;
+          if (heroAxe) heroAxe.visible = false;
+          if (heroPick) heroPick.visible = false;
 
-          const prevTimer = heroActionTimer;
           heroActionTimer += simDt;
-          const actDur = isChop ? HERO_CHOP_SECONDS : 0.34;
+          const actDur = 0.34;
           const tAct = Math.min(1, heroActionTimer / actDur);
-          // chopping = two big swings, each landing with chips flying and the target shaking
-          const swing = Math.sin(tAct * Math.PI * 2 * (isChop ? 2 : 1));
-          if (isChop && heroActiveTask.targetEntityId) {
-            for (const impact of [0.25, 0.75]) {
-              if (prevTimer < impact * actDur && heroActionTimer >= impact * actDur) {
-                spawnParticles(heroActiveTask.targetX, heroActiveTask.targetZ, chopsRock ? 0xb4bcc2 : 0xc98d4b, 7);
-                const rec = entityMeshMap.get(heroActiveTask.targetEntityId);
-                if (rec) rec.wobble = Math.max(rec.wobble, 0.55);
-              }
-            }
-          }
+          const swing = Math.sin(tAct * Math.PI * 2);
           if (heroBody) heroBody.position.y = Math.abs(swing) * 0.05;
           if (heroUpper) heroUpper.rotation.x = Math.max(0, swing) * 0.34;
           if (heroRightArm) heroRightArm.rotation.x = -0.8 + swing * 1.1;

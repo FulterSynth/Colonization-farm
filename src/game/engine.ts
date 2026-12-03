@@ -17,7 +17,7 @@ import {
   TILE_SIZE,
 } from './terrain';
 import { canWorkerReachEntity } from './pathfinding';
-import { getSizeMaxHp, growNature, makeResourceEntity, type NaturalKind } from './nature';
+import { getSizeMaxHp, growNature, isNaturalKind, makeResourceEntity, openTrails, type NaturalKind } from './nature';
 import type {
   ColonyState,
   CropId,
@@ -189,8 +189,19 @@ const STARTER_EDGE: Array<[NaturalKind, number, number, ResourceSize]> = [
 ];
 
 /** Wild trees and rocks for the home island, grown around the given buildings */
+/** Colony meadow cell every wild tree / rock on the home island must be walkable from */
+const HOME_REACH_FROM: [number, number] = [-1, 5];
+
 export function growHomeNature(fixed: MapEntity[]): MapEntity[] {
-  return growNature(fixed, { keepClear: isInStarterMeadow, anchors: STARTER_EDGE });
+  return growNature(fixed, { keepClear: isInStarterMeadow, anchors: STARTER_EDGE, reachFrom: HOME_REACH_FROM });
+}
+
+/** Thins boxed-in wild trees / rocks on an existing home island so helpers can walk to every one */
+export function openHomeTrails(entities: MapEntity[]): MapEntity[] {
+  const fixed = entities.filter((e) => !isNaturalKind(e.kind));
+  const nature = entities.filter((e) => isNaturalKind(e.kind));
+  openTrails(fixed, nature, HOME_REACH_FROM);
+  return [...fixed, ...nature];
 }
 
 function makeHomeEntities(): MapEntity[] {
@@ -879,88 +890,6 @@ function completeStationHarvestCycle(
   }
 
   return true;
-}
-
-/** What a felled tree / broken rock gives, by size (logs or stones, coins, XP) */
-export const RESOURCE_YIELDS: Record<ResourceSize, { items: number; coins: number; xp: number }> = {
-  small: { items: 1, coins: 3, xp: 4 },
-  medium: { items: 2, coins: 6, xp: 8 },
-  large: { items: 4, coins: 10, xp: 14 },
-};
-/**
- * The player's own axe / pickaxe hit on a wild tree or rock.
- * Each hit gives a little XP; the last hit fells it and drops the loot.
- */
-export function chopResource(prevState: ColonyState, entityId: string, now = Date.now()): EngineResult {
-  const island0 = getActiveIsland(prevState);
-  const target0 = island0.entities.find((e) => e.id === entityId);
-  if (!target0 || !isNaturalResource(target0.kind)) {
-    return { state: prevState, changed: false, events: [] };
-  }
-  if (isEntityOnLockedCliff(target0)) {
-    return {
-      state: prevState,
-      changed: false,
-      events: [],
-      toast: 'Верхня скеля поки що недоступна — сюди ще немає підйому.',
-    };
-  }
-  const state = cloneState(prevState);
-  const island = getActiveIsland(state);
-  const target = island.entities.find((e) => e.id === entityId)!;
-  const isTree = isNaturalTree(target.kind);
-  const events: GameFeedbackEvent[] = [];
-
-  target.hp = Math.max(0, target.hp - 1);
-  addXp(state, 1, events, target.gx, target.gz);
-
-  if (target.hp > 0) {
-    events.push(makeEvent(target.gx, target.gz, isTree ? 'Тук!' : 'Дзень!', isTree ? 'wood' : 'stone'));
-    return { state, changed: true, events };
-  }
-
-  // Felled: loot by size
-  const y = RESOURCE_YIELDS[target.size ?? 'medium'];
-  const parts: string[] = [];
-  if (isTree) {
-    if (target.kind === 'tree_palm') {
-      state.resources.tropicalWood += y.items;
-      state.resources.tropicalLeaves += y.items;
-      parts.push(`+${y.items} Троп. деревина`, `+${y.items} Листя`);
-    } else {
-      state.resources.wood += y.items;
-      parts.push(`+${y.items} Деревина`);
-    }
-    state.stats.treesChopped += 1;
-    bump(state, 'chop');
-  } else {
-    state.resources.stone += y.items;
-    parts.push(`+${y.items} Камінь`);
-    if (target.kind === 'rock_gold') {
-      state.coins += 35;
-      parts.push('+35 монет');
-    }
-    state.stats.rocksMined += 1;
-    bump(state, 'mine');
-  }
-  state.coins += y.coins;
-  addXp(state, y.xp, events, target.gx, target.gz);
-  events.unshift(makeEvent(target.gx, target.gz, parts.join(' '), isTree ? 'wood' : 'stone', true));
-
-  const idx = island.entities.findIndex((e) => e.id === target.id);
-  if (idx !== -1) island.entities.splice(idx, 1);
-  for (const s of island.entities) {
-    if (isWorkerStation(s.kind) && Array.isArray(s.workQueue)) {
-      s.workQueue = s.workQueue.filter((id) => id !== target.id);
-      if (s.activeTargetId === target.id) {
-        s.activeTargetId = null;
-        s.harvestStartedAt = null;
-        ensureStationActiveTarget(s, island, now);
-      }
-    }
-  }
-
-  return { state, changed: true, events };
 }
 
 /** Collect all stacked resource piles (1..9 items) from a worker dirt yard into player warehouse */

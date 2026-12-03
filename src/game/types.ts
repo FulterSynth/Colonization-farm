@@ -210,7 +210,7 @@ export type ActiveModal = 'shop' | 'storage' | 'admin' | null;
 
 export interface HeroQueuedTask {
   id: string;
-  actionKind: 'dig' | 'plant' | 'harvest' | 'hammer' | 'build' | 'place_stored' | 'collect' | 'chop';
+  actionKind: 'dig' | 'plant' | 'harvest' | 'hammer' | 'build' | 'place_stored' | 'collect';
   targetX: number;
   targetZ: number;
   standOnTarget?: boolean;

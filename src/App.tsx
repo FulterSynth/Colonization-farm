@@ -23,7 +23,6 @@ import {
   getActiveIsland,
   getDailyBonusDay,
   isCookReady,
-  chopResource,
   speedUpCooking,
   startCooking,
   hammerConstruction,
@@ -442,8 +441,6 @@ export function App() {
         applyEngineResult(plantCrop(cur, task.targetEntityId, task.cropId, t));
       } else if (task.actionKind === 'collect' && task.targetEntityId) {
         applyEngineResult(collectStationStorage(cur, task.targetEntityId, t));
-      } else if (task.actionKind === 'chop' && task.targetEntityId) {
-        applyEngineResult(chopResource(cur, task.targetEntityId, t));
       }
     },
     [applyEngineResult],
@@ -537,21 +534,10 @@ export function App() {
         return;
       }
 
-      // Wild trees & rocks: the hero walks over and swings the axe / pickaxe himself.
-      // Every click queues one more hit (up to the hits it has left).
+      // Wild trees & rocks: the hero never chops himself — the order goes to the
+      // matching helper (lumberjack / stonecutter). Clicking a queued one again cancels it.
       if (isNaturalResource(ent.kind)) {
-        if (isEntityOnLockedCliff(ent)) {
-          showToast('Верхня скеля поки що недоступна — сюди ще немає підйому.');
-          return;
-        }
-        const center = getEntityFootprintCenter(ent.gx, ent.gz, ent.kind, ent.rotation ?? 0, ent.size);
-        viewportRef.current?.enqueueHeroTask({
-          id: `chop_${Date.now()}_${Math.random()}`,
-          actionKind: 'chop',
-          targetX: center.x,
-          targetZ: center.z,
-          targetEntityId: ent.id,
-        });
+        applyEngineResult(queueResourceForWorker(cur, ent.id, Date.now()));
         colonyAudio.play('click');
         return;
       }

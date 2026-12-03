@@ -14,8 +14,6 @@ import { parseColonyState } from './storage';
 import {
   adminCollectAllStations,
   claimDailyBonus,
-  chopResource,
-  RESOURCE_YIELDS,
   LEVEL_UP_RUBIES,
   collectCooking,
   getDailyBonusDay,
@@ -30,6 +28,9 @@ import {
   getStationStoredItems,
   harvestPlot,
   isAdminPlayerName,
+  isEntityOnLockedCliff,
+  isNaturalRock,
+  isNaturalTree,
   isStationFull,
   moveBuilding,
   placeBuilding,
@@ -75,7 +76,7 @@ test('catalog: 4 crops, 4 dishes, kitchen in the market, no quests and no rubies
   assert.equal(LEVEL_UP_RUBIES, 0);
 });
 
-test('no energy: digging, harvesting and chopping are never blocked', () => {
+test('no energy: digging and harvesting are never blocked', () => {
   const t0 = Date.now();
   let st = createInitialState('Без енергії');
   st = plantCrop(st, 'plot_3', 'wheat', t0).state;
@@ -84,18 +85,6 @@ test('no energy: digging, harvesting and chopping are never blocked', () => {
   assert.equal(first.changed, true);
   const second = harvestPlot(first.state, 'plot_2', t0 + 31_000);
   assert.equal(second.changed, true);
-
-  // Many hits in a row all land
-  let chopSt = second.state;
-  const trees = chopSt.islands.home.entities.filter((e) => e.kind.startsWith('tree_')).slice(0, 12);
-  for (const tree of trees) {
-    for (let hit = 0; hit < tree.hp; hit += 1) {
-      const res = chopResource(chopSt, tree.id, t0);
-      assert.equal(res.changed, true);
-      chopSt = res.state;
-    }
-  }
-  assert.equal(chopSt.stats.treesChopped, second.state.stats.treesChopped + trees.length);
 });
 
 test('locked crops and buildings wait for their level', () => {
@@ -105,32 +94,56 @@ test('locked crops and buildings wait for their level', () => {
   assert.equal(kitchenTry.changed, false);
 });
 
-test('chopping: the last hit fells the tree and drops logs, coins and XP', () => {
-  const t0 = Date.now();
-  const st0 = createInitialState('Лісоруб');
-  const oak = st0.islands.home.entities.find((e) => e.kind === 'tree_oak' && e.size === 'large')!;
-  assert.equal(oak.hp, 5);
-  let st = st0;
-  for (let hit = 1; hit <= 4; hit += 1) {
-    const res = chopResource(st, oak.id, t0);
-    assert.equal(res.changed, true);
-    st = res.state;
-    assert.equal(st.islands.home.entities.find((e) => e.id === oak.id)!.hp, 5 - hit);
+test('trees and rocks are worked only by helpers: an order goes to the matching station queue', () => {
+  const t0 = 3_000_000;
+  const st0 = createInitialState('Бригадир');
+  const home = st0.islands.home.entities;
+  const lj = home.find((e) => e.id === 'starter_lumberjack')!;
+  const sc = home.find((e) => e.id === 'starter_stonecutter')!;
+  const tree = home.find(
+    (e) => isNaturalTree(e.kind) && !isEntityOnLockedCliff(e) && canWorkerReachEntity(st0.islands.home, lj, e),
+  )!;
+  const rock = home.find(
+    (e) => isNaturalRock(e.kind) && !isEntityOnLockedCliff(e) && canWorkerReachEntity(st0.islands.home, sc, e),
+  )!;
+
+  const q1 = queueResourceForWorker(st0, tree.id, t0);
+  assert.equal(q1.changed, true, q1.toast);
+  const q2 = queueResourceForWorker(q1.state, rock.id, t0);
+  assert.equal(q2.changed, true, q2.toast);
+  const after = q2.state.islands.home.entities;
+  assert.ok(after.find((e) => e.id === 'starter_lumberjack')!.workQueue!.includes(tree.id));
+  assert.ok(after.find((e) => e.id === 'starter_stonecutter')!.workQueue!.includes(rock.id));
+  assert.equal(q2.state.resources.wood, st0.resources.wood, 'ordering gives nothing by itself');
+
+  // Clicking the same tree again cancels the order
+  const undo = queueResourceForWorker(q2.state, tree.id, t0);
+  assert.equal(
+    undo.state.islands.home.entities.find((e) => e.id === 'starter_lumberjack')!.workQueue!.includes(tree.id),
+    false,
+  );
+
+  // The helper fells the ordered tree hit by hit; logs pile up at his yard
+  let st = q2.state;
+  for (let hit = 1; hit <= tree.hp; hit += 1) {
+    st = tickWorkers(st, t0 + hit * WORKER_HARVEST_DURATION_MS).state;
   }
-  assert.equal(st.resources.wood, st0.resources.wood, 'no logs until it falls');
+  assert.equal(st.islands.home.entities.some((e) => e.id === tree.id), false, 'tree felled');
+  assert.equal(st.stats.treesChopped, st0.stats.treesChopped + 1);
+});
 
-  const felled = chopResource(st, oak.id, t0);
-  assert.equal(felled.changed, true);
-  assert.equal(felled.state.islands.home.entities.some((e) => e.id === oak.id), false);
-  assert.equal(felled.state.resources.wood, st0.resources.wood + RESOURCE_YIELDS.large.items);
-  assert.equal(felled.state.coins, st0.coins + RESOURCE_YIELDS.large.coins);
-  assert.equal(felled.state.stats.treesChopped, st0.stats.treesChopped + 1);
-
-  // Palms give tropical wood + leaves, rocks give stone
-  const palm = st0.islands.home.entities.find((e) => e.kind === 'tree_palm' && e.size === 'small')!;
-  const palmDone = chopResource(st0, palm.id, t0).state;
-  assert.equal(palmDone.resources.tropicalWood, st0.resources.tropicalWood + RESOURCE_YIELDS.small.items);
-  assert.equal(palmDone.resources.tropicalLeaves, st0.resources.tropicalLeaves + RESOURCE_YIELDS.small.items);
+test('every wild tree and rock below the cliff can be reached by its helper', () => {
+  const st = createInitialState('Шлях');
+  const island = st.islands.home;
+  const lj = island.entities.find((e) => e.id === 'starter_lumberjack')!;
+  const sc = island.entities.find((e) => e.id === 'starter_stonecutter')!;
+  const stuck: string[] = [];
+  for (const e of island.entities) {
+    if (isEntityOnLockedCliff(e)) continue;
+    if (isNaturalTree(e.kind) && !canWorkerReachEntity(island, lj, e)) stuck.push(e.id);
+    if (isNaturalRock(e.kind) && !canWorkerReachEntity(island, sc, e)) stuck.push(e.id);
+  }
+  assert.deepEqual(stuck, []);
 });
 
 test('helpers work on their own: an idle lumberjack picks the nearest tree and brings a log every 15 minutes', () => {

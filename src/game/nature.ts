@@ -99,6 +99,11 @@ export interface NatureOptions {
   keepClear?: (gx: number, gz: number) => boolean;
   /** Hand-placed resources that should sit at the meadow edge, placed first */
   anchors?: Array<[NaturalKind, number, number, ResourceSize]>;
+  /**
+   * A walkable cell inside the colony. When given, wild trees and rocks on the lower land are thinned
+   * so that every one of them can be walked up to from here (helpers never get boxed-in targets).
+   */
+  reachFrom?: [number, number];
 }
 
 /**
@@ -277,5 +282,127 @@ export function growNature(fixed: MapEntity[], opts: NatureOptions = {}): MapEnt
     if (tryPlace('rock_boulder', gx, gz, 'small', false)) lone += 1;
   }
 
+  if (opts.reachFrom) openTrails(fixed, out, opts.reachFrom);
   return out;
+}
+
+/* -------------------------------------------------------------- trails -- */
+
+const CARDINAL: Array<[number, number]> = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+];
+
+/**
+ * Removes as few lower-land trees / rocks as needed so that each remaining one has a free side
+ * cell that can be walked to (4-way) from `from`. Mutates `nature` in place.
+ * Mirrors the collision rules of the pathfinder: ocean and every non-plot entity are solid.
+ */
+export function openTrails(fixed: MapEntity[], nature: MapEntity[], from: [number, number]): void {
+  const span = GRID_MAX - GRID_MIN + 1;
+  const inGrid = (gx: number, gz: number) => gx >= GRID_MIN && gx <= GRID_MAX && gz >= GRID_MIN && gz <= GRID_MAX;
+  const idx = (gx: number, gz: number) => (gz - GRID_MIN) * span + (gx - GRID_MIN);
+  const cellsOf = (e: MapEntity): Array<[number, number]> => {
+    const fp = getEffectiveFootprint(e.kind, e.rotation ?? 0, e.size);
+    const cells: Array<[number, number]> = [];
+    for (let dx = 0; dx < fp.w; dx += 1) for (let dz = 0; dz < fp.d; dz += 1) cells.push([e.gx + dx, e.gz + dz]);
+    return cells;
+  };
+  const sideCells = (e: MapEntity): Array<[number, number]> => {
+    const fp = getEffectiveFootprint(e.kind, e.rotation ?? 0, e.size);
+    const out: Array<[number, number]> = [];
+    for (let dx = 0; dx < fp.w; dx += 1) out.push([e.gx + dx, e.gz - 1], [e.gx + dx, e.gz + fp.d]);
+    for (let dz = 0; dz < fp.d; dz += 1) out.push([e.gx - 1, e.gz + dz], [e.gx + fp.w, e.gz + dz]);
+    return out.filter(([x, z]) => inGrid(x, z));
+  };
+  const isLower = (e: MapEntity) => !isOnCliffPlateauTop(e.gx * TILE_SIZE, e.gz * TILE_SIZE);
+
+  // Solid cells that can never be cleared: ocean, buildings, cliff-top nature
+  const hard = new Uint8Array(span * span);
+  for (let gz = GRID_MIN; gz <= GRID_MAX; gz += 1) {
+    for (let gx = GRID_MIN; gx <= GRID_MAX; gx += 1) hard[idx(gx, gz)] = isInsideIslandLand(gx, gz) ? 0 : 1;
+  }
+  for (const e of fixed) {
+    if (e.kind === 'plot') continue;
+    for (const [x, z] of cellsOf(e)) if (inGrid(x, z)) hard[idx(x, z)] = 1;
+  }
+  for (const e of nature) {
+    if (isLower(e)) continue;
+    for (const [x, z] of cellsOf(e)) if (inGrid(x, z)) hard[idx(x, z)] = 1;
+  }
+
+  for (let guard = 0; guard < 400; guard += 1) {
+    // Which cell belongs to which removable (lower-land) tree / rock
+    const owner = new Int32Array(span * span).fill(-1);
+    nature.forEach((e, i) => {
+      if (!isLower(e)) return;
+      for (const [x, z] of cellsOf(e)) if (inGrid(x, z)) owner[idx(x, z)] = i;
+    });
+
+    // 0-1 BFS: free cells cost 0, cells under a removable tree / rock cost 1
+    const dist = new Int32Array(span * span).fill(1 << 29);
+    const prev = new Int32Array(span * span).fill(-1);
+    if (!inGrid(from[0], from[1])) return;
+    const startIdx = idx(from[0], from[1]);
+    if (hard[startIdx]) return;
+    // bucketed Dijkstra (costs are only 0 or 1)
+    dist[startIdx] = owner[startIdx] >= 0 ? 1 : 0;
+    const buckets: number[][] = [];
+    buckets[dist[startIdx]] = [startIdx];
+    for (let d = 0; d < buckets.length; d += 1) {
+      const bucket = buckets[d];
+      if (!bucket) continue;
+      for (let k = 0; k < bucket.length; k += 1) {
+        const cur = bucket[k];
+        if (dist[cur] !== d) continue;
+        const cx = (cur % span) + GRID_MIN;
+        const cz = Math.floor(cur / span) + GRID_MIN;
+        for (const [ox, oz] of CARDINAL) {
+          const nx = cx + ox;
+          const nz = cz + oz;
+          if (!inGrid(nx, nz)) continue;
+          const ni = idx(nx, nz);
+          if (hard[ni]) continue;
+          const nd = d + (owner[ni] >= 0 ? 1 : 0);
+          if (nd < dist[ni]) {
+            dist[ni] = nd;
+            prev[ni] = cur;
+            (buckets[nd] ??= []).push(ni);
+          }
+        }
+      }
+    }
+
+    // First boxed-in tree / rock: none of its side cells is reachable over free ground
+    let boxed = -1;
+    for (let i = 0; i < nature.length; i += 1) {
+      const e = nature[i];
+      if (!isLower(e)) continue;
+      const ok = sideCells(e).some(([x, z]) => owner[idx(x, z)] < 0 && dist[idx(x, z)] === 0);
+      if (!ok) {
+        boxed = i;
+        break;
+      }
+    }
+    if (boxed < 0) return;
+
+    // Cheapest side cell to open up; clear every tree / rock along the way to it
+    const target = nature[boxed];
+    let best = -1;
+    for (const [x, z] of sideCells(target)) {
+      const i = idx(x, z);
+      if (hard[i] || owner[i] === boxed) continue;
+      if (best < 0 || dist[i] < dist[best]) best = i;
+    }
+    if (best < 0 || dist[best] >= 1 << 29) {
+      nature.splice(boxed, 1); // walled in by buildings / water: it simply does not grow
+      continue;
+    }
+    const clear = new Set<number>();
+    for (let c = best; c >= 0; c = prev[c]) if (owner[c] >= 0 && owner[c] !== boxed) clear.add(owner[c]);
+    const order = [...clear].sort((a, b) => b - a);
+    for (const i of order) nature.splice(i, 1);
+  }
 }

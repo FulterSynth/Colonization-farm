@@ -264,8 +264,11 @@ export function GameHud({
             className="fixed -translate-x-1/2 -translate-y-full flex flex-col items-center gap-1 pointer-events-none"
           >
             {b.hovered && b.pending === 0 && name && (
-              <span className="toon-text-xs text-[11px] sm:text-xs leading-none whitespace-nowrap">
+              <span className="toon-text-xs text-[11px] sm:text-xs leading-none whitespace-nowrap text-center">
                 {name}
+                <span className="block text-[10px] sm:text-[11px] opacity-90 mt-0.5">
+                  {b.kind === 'tree' ? 'Доручити лісорубу' : 'Доручити каменяру'}
+                </span>
               </span>
             )}
             <div className={`res-hp ${b.pending > 0 ? 'res-hp-busy' : ''}`}>
