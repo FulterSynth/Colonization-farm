@@ -52,7 +52,9 @@ class ColonyAudio {
       | 'error'
       | 'coin'
       | 'pop'
-      | 'click',
+      | 'click'
+      | 'order'
+      | 'timber',
   ): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -160,6 +162,50 @@ class ColonyAudio {
         osc.start(now + i * 0.06);
         osc.stop(now + i * 0.06 + 0.2);
       });
+      return;
+    }
+
+    if (kind === 'order') {
+      // cartoon "hup!": a quick springy slide up, like a helper saluting
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(260 * jitter, now);
+      osc.frequency.exponentialRampToValueAtTime(720 * jitter, now + 0.09);
+      osc.frequency.exponentialRampToValueAtTime(560 * jitter, now + 0.16);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.14, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.19);
+      return;
+    }
+
+    if (kind === 'timber') {
+      // falling-whistle down, then a soft wooden thud
+      const whistle = ctx.createOscillator();
+      const wg = ctx.createGain();
+      whistle.type = 'sine';
+      whistle.frequency.setValueAtTime(980 * jitter, now);
+      whistle.frequency.exponentialRampToValueAtTime(240, now + 0.55);
+      wg.gain.setValueAtTime(0.07, now);
+      wg.gain.exponentialRampToValueAtTime(0.001, now + 0.56);
+      whistle.connect(wg).connect(ctx.destination);
+      whistle.start(now);
+      whistle.stop(now + 0.57);
+
+      const thud = ctx.createOscillator();
+      const tg = ctx.createGain();
+      thud.type = 'triangle';
+      thud.frequency.setValueAtTime(120, now + 0.6);
+      thud.frequency.exponentialRampToValueAtTime(42, now + 0.8);
+      tg.gain.setValueAtTime(0.0001, now);
+      tg.gain.setValueAtTime(0.3, now + 0.6);
+      tg.gain.exponentialRampToValueAtTime(0.001, now + 0.82);
+      thud.connect(tg).connect(ctx.destination);
+      thud.start(now + 0.6);
+      thud.stop(now + 0.83);
       return;
     }
 

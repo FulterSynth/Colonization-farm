@@ -669,7 +669,7 @@
   transform: translateY(-2px) scale(1.04);
 }
 .jelly:active:not(:disabled) {
-  transform: translateY(3px) scale(0.96, 0.92);
+  transform: translateY(3px) scale(1.06, 0.86);
   box-shadow:
     0 1px 0 var(--j-edge),
     0 2px 4px rgba(20, 10, 2, 0.4),
@@ -847,8 +847,9 @@
   position: relative;
   display: flex;
   align-items: center;
-  height: 2.35rem;
-  padding: 0 0.5rem 0 1.9rem;
+  height: 2.6rem;
+  padding: 0 0.6rem 0 2.1rem;
+  font-size: 1.08rem;
   border-radius: 999px;
   background: linear-gradient(180deg, #fffdf5 0%, #f6e7c6 100%);
   border: 3px solid #5a300b;
@@ -862,8 +863,8 @@
   left: -0.75rem;
   top: 50%;
   translate: 0 -50%;
-  width: 2.6rem;
-  height: 2.6rem;
+  width: 2.9rem;
+  height: 2.9rem;
   filter: drop-shadow(0 3px 0 rgba(60, 30, 5, 0.55));
 }
 .hud-plus {
@@ -1030,7 +1031,49 @@
   transition: transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 .hud-tool:hover { transform: translateY(-3px) scale(1.08) rotate(-4deg); }
-.hud-tool:active { transform: scale(0.9); }
+.hud-tool:active { transform: translateY(3px) scale(1.12, 0.78); transition-duration: 60ms; }
+
+/* Wooden plank dock that holds the tool buttons */
+.tool-dock {
+  position: relative;
+  border-radius: 28px;
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 220, 160, 0.12) 0px,
+      rgba(255, 220, 160, 0.12) 2px,
+      transparent 2px,
+      transparent 9px,
+      rgba(70, 30, 6, 0.22) 9px,
+      rgba(70, 30, 6, 0.22) 11px
+    ),
+    linear-gradient(180deg, #b8763a 0%, #8a4f1e 100%);
+  border: 3.5px solid #3d1f07;
+  box-shadow:
+    0 5px 0 #3d1f07,
+    0 10px 18px rgba(10, 6, 2, 0.45),
+    inset 0 2px 0 rgba(255, 214, 150, 0.45),
+    inset 0 -4px 0 rgba(40, 16, 2, 0.3);
+}
+.tool-dock::before,
+.tool-dock::after {
+  /* brass nails in the corners */
+  content: '';
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 35% 35%, #fff2b0, #d9a12b 60%, #7a4b08);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.4);
+  top: 7px;
+  left: 9px;
+}
+.tool-dock::after {
+  left: auto;
+  right: 9px;
+  top: auto;
+  bottom: 7px;
+}
 .hud-tool-active {
   background: radial-gradient(circle at 50% 35%, #fffbd0 0%, #ffd84a 55%, #f39a12 100%);
   box-shadow: 0 4px 0 #4a2508, 0 0 0 4px rgba(255, 240, 120, 0.9), 0 0 22px 6px rgba(255, 214, 74, 0.85);

@@ -501,6 +501,30 @@ export function buildQueueRingMesh(
  * - Distinct iconic headwear: Hero explorer hat with plume, Lumberjack knit beanie, Stonecutter miner helmet with glowing lamp
  * - Preserves articulated pivots: `actorBody`, `upperBody`, `leftLegPivot`, `rightLegPivot`, `leftArmPivot`, `toolArm`, `workerTool`, `carriedResource`
  */
+let sleepZTexture: THREE.CanvasTexture | null = null;
+/** A chunky outlined "Z" drawn once on a canvas, shared by every sleeping helper */
+function getSleepZTexture(): THREE.Texture {
+  if (sleepZTexture) return sleepZTexture;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const g = c.getContext('2d');
+  if (g) {
+    g.font = '900 52px Rubik, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineJoin = 'round';
+    g.lineWidth = 10;
+    g.strokeStyle = '#1d3a5c';
+    g.strokeText('Z', 32, 34);
+    g.fillStyle = '#e8f6ff';
+    g.fillText('Z', 32, 34);
+  }
+  sleepZTexture = new THREE.CanvasTexture(c);
+  sleepZTexture.colorSpace = THREE.SRGBColorSpace;
+  return sleepZTexture;
+}
+
 export function buildColonistMesh(
   mats: SharedMaterials,
   variant: 'hero' | 'lumberjack' | 'miner',
@@ -869,13 +893,17 @@ export function buildColonistMesh(
     sleepPuffs.name = 'sleepPuffs';
     sleepPuffs.visible = false;
     sleepPuffs.position.set(0, 1.62, -0.15);
-    const p1 = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), mats.sleepBlue);
-    p1.position.set(0.05, 0.0, 0);
-    const p2 = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), mats.sleepBlue);
-    p2.position.set(0.16, 0.22, -0.04);
-    const p3 = new THREE.Mesh(new THREE.SphereGeometry(0.115, 8, 8), mats.sleepBlue);
-    p3.position.set(0.28, 0.48, -0.08);
-    sleepPuffs.add(p1, p2, p3);
+    // Three cartoon "Z" letters that drift up and fade while the helper snoozes
+    const zTex = getSleepZTexture();
+    for (let i = 0; i < 3; i += 1) {
+      const z = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: zTex, transparent: true, depthWrite: false }),
+      );
+      z.userData.ignoreRaycast = true;
+      z.userData.noShadow = true;
+      z.scale.setScalar(0.3);
+      sleepPuffs.add(z);
+    }
     root.add(sleepPuffs);
   }
 

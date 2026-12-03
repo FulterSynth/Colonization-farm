@@ -1029,7 +1029,7 @@ export function GameHud({
         onPointerDown={stopCanvasBleed}
         className="pointer-events-auto absolute bottom-3 left-3 flex flex-col-reverse sm:flex-row items-start sm:items-end gap-2 sm:gap-3"
       >
-        <div className="flex flex-col sm:flex-row items-center sm:items-end gap-2 sm:gap-2.5 px-1.5 py-2 sm:px-2 rounded-[26px] bg-[#4a2508]/35 border-[3px] border-[#4a2508]/30">
+        <div className="tool-dock flex flex-col sm:flex-row items-center sm:items-end gap-2.5 sm:gap-3 px-2 py-2.5 sm:px-3 sm:py-2.5">
           {(
             [
               { id: 'dig', label: 'Вскопати грядку', Icon: ToolDigShovelIcon },
@@ -1047,9 +1047,9 @@ export function GameHud({
                 aria-label={label}
                 title={label}
                 onClick={() => onSelectTool(active ? 'none' : id)}
-                className={`hud-tool !w-11 !h-11 sm:!w-[3.3rem] sm:!h-[3.3rem] ${active ? 'hud-tool-active' : ''}`}
+                className={`hud-tool !w-12 !h-12 sm:!w-[3.7rem] sm:!h-[3.7rem] ${active ? 'hud-tool-active' : ''}`}
               >
-                <Icon className="w-7 h-7 sm:w-9 sm:h-9 drop-shadow-[0_2px_0_rgba(60,30,5,0.5)]" />
+                <Icon className="w-8 h-8 sm:w-10 sm:h-10 drop-shadow-[0_2px_0_rgba(60,30,5,0.5)]" />
               </button>
             );
           })}

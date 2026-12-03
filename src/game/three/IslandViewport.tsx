@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createToonPost } from './toonPost';
 import { getEffectiveFootprint, ISLANDS } from '../catalog';
+import { colonyAudio } from '../audio';
 import {
   canPlaceAt,
   getCropProgress,
@@ -848,6 +849,34 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
       let entityVisualMeshes: THREE.Object3D[] = [];
       let entityHitboxes: THREE.Object3D[] = [];
       let entitiesSyncedOnce = false;
+      /** Felled trees toppling over / broken rocks crumbling, played out before they vanish */
+      const dyingMeshes: Array<{ group: THREE.Group; kind: 'tree' | 'rock'; t: number; dir: number }> = [];
+      function animateDying(dt: number): void {
+        for (let i = dyingMeshes.length - 1; i >= 0; i -= 1) {
+          const d = dyingMeshes[i];
+          d.t += dt;
+          if (d.kind === 'tree') {
+            // Lean, then crash down with a little bounce, then sink away
+            const fall = Math.min(1, d.t / 0.7);
+            const eased = fall * fall;
+            const bounce = d.t > 0.7 && d.t < 0.95 ? Math.sin(((d.t - 0.7) / 0.25) * Math.PI) * 0.12 : 0;
+            d.group.rotation.z = d.dir * (eased * (Math.PI / 2 - 0.12) - bounce);
+            if (d.t > 1.0) d.group.scale.setScalar(Math.max(0.001, 1 - (d.t - 1.0) / 0.35));
+            if (d.t >= 1.35) {
+              entityRoot.remove(d.group);
+              dyingMeshes.splice(i, 1);
+            }
+          } else {
+            // Rocks squash flat and pop away
+            const k = Math.min(1, d.t / 0.35);
+            d.group.scale.set(1 + k * 0.35, Math.max(0.001, 1 - k), 1 + k * 0.35);
+            if (d.t >= 0.35) {
+              entityRoot.remove(d.group);
+              dyingMeshes.splice(i, 1);
+            }
+          }
+        }
+      }
 
       // --- Hover highlight (glowing pulse on the object under the cursor) ---
       const highlightCache = new Map<THREE.Material, THREE.MeshStandardMaterial>();
@@ -921,6 +950,10 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
       heroMesh.position.set(1.2, getTerrainHeight(1.2, 4.2), 4.2);
       scene.add(heroMesh);
       makeLively(heroMesh);
+      let heroDanceTimer = 0;
+      let lastSeenLevel: number | null = null;
+      let danceOwed = false;
+      let danceClearFor = 0;
       let heroWaypoints: WorldPoint[] = [];
       let heroTaskQueue: HeroQueuedTask[] = [];
       let heroActiveTask: HeroQueuedTask | null = null;
@@ -1143,11 +1176,14 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
 
         if (wSleepPuffs) {
           wSleepPuffs.visible = true;
-          wSleepPuffs.position.y = 1.12 + Math.sin(animTime * 2.2) * 0.09;
-          wSleepPuffs.children.forEach((puff, idx) => {
-            const wave = (animTime * 1.3 + idx * 0.45) % 1;
-            const sc = 0.65 + Math.sin(wave * Math.PI) * 0.48;
-            puff.scale.setScalar(sc);
+          wSleepPuffs.position.y = 1.2;
+          wSleepPuffs.children.forEach((z, idx) => {
+            // Each Z rises from the snorer's head, wobbles sideways, grows and fades out
+            const t = (animTime * 0.55 + idx / 3) % 1;
+            z.position.set(0.12 + t * 0.35 + Math.sin(t * Math.PI * 3) * 0.06, t * 0.9, 0);
+            z.scale.setScalar(0.16 + t * 0.26);
+            const m = (z as THREE.Sprite).material;
+            if (m) m.opacity = Math.min(1, t * 5) * (1 - Math.max(0, t - 0.65) / 0.35);
           });
         }
       }
@@ -1709,11 +1745,23 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
           }
         }
 
+        const wasSynced = entitiesSyncedOnce;
         entitiesSyncedOnce = true;
-        for (const [id, rec] of entityMeshMap.entries()) {
-          if (!activeIds.has(id)) {
+        const gone = [...entityMeshMap.entries()].filter(([id]) => !activeIds.has(id));
+        // A handful at once means trees felled / rocks broken; a whole island at once means switching islands
+        const animateGone = wasSynced && gone.length <= 4;
+        for (const [id, rec] of gone) {
+          entityMeshMap.delete(id);
+          const isTree = rec.signature.startsWith('tree_');
+          const isRock = rec.signature.startsWith('rock_');
+          if (animateGone && (isTree || isRock)) {
+            rec.group.scale.setScalar(1);
+            dyingMeshes.push({ group: rec.group, kind: isTree ? 'tree' : 'rock', t: 0, dir: Math.random() < 0.5 ? -1 : 1 });
+            const p = rec.group.position;
+            spawnParticles(p.x, p.z, isTree ? 0x7fbf3a : 0xb4bcc2, isTree ? 16 : 14);
+            if (isTree) colonyAudio.play('timber');
+          } else {
             entityRoot.remove(rec.group);
-            entityMeshMap.delete(id);
           }
         }
 
@@ -2526,6 +2574,19 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
         elapsed += simDt;
         shaderUniforms.uTime.value = elapsed;
         animateLively(elapsed);
+        const lvl = stateRef.current.level;
+        if (lastSeenLevel !== null && lvl > lastSeenLevel && phaseRef.current === 'playing') danceOwed = true;
+        lastSeenLevel = lvl;
+        // Dance once the level-up window is closed, so the player actually sees it
+        // (the window shows up a frame after the level changes, so wait until it has been closed for a moment)
+        if (danceOwed) danceClearFor = blockAllCanvasRef.current ? 0 : danceClearFor + dt;
+        if (danceOwed && danceClearFor > 0.5) {
+          danceOwed = false;
+          danceClearFor = 0;
+          heroDanceTimer = 2.6;
+          colonyAudio.play('levelup');
+        }
+        animateDying(simDt);
 
         cropRefreshAcc += dt;
         if (cropRefreshAcc >= 1.5) {
@@ -2723,7 +2784,8 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
 
           heroWalkPhase += simDt * 13.5;
           const stride = Math.sin(heroWalkPhase);
-          if (heroBody) heroBody.position.y = Math.abs(stride) * 0.1;
+          // Bouncy cartoon trot
+          if (heroBody) heroBody.position.y = Math.abs(stride) * 0.16;
           if (heroLeftLeg) heroLeftLeg.rotation.x = stride * 0.74;
           if (heroRightLeg) heroRightLeg.rotation.x = -stride * 0.74;
           if (heroLeftArm) heroLeftArm.rotation.x = -stride * 0.62;
@@ -2732,6 +2794,22 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
           if (heroWaypoints.length === 0 && heroActiveTask) {
             heroActionPhase = 'acting';
             heroActionTimer = 0;
+          }
+        } else if (heroDanceTimer > 0) {
+          // Level-up victory dance: hop, spin, arms waving in the air
+          heroDanceTimer = Math.max(0, heroDanceTimer - simDt);
+          const dp = elapsed * 9;
+          if (heroShovel) heroShovel.visible = false;
+          if (heroHammer) heroHammer.visible = false;
+          if (heroBody) heroBody.position.y = Math.abs(Math.sin(dp)) * 0.32;
+          heroMesh.rotation.y += simDt * 5.5;
+          if (heroUpper) heroUpper.rotation.x = 0;
+          if (heroLeftArm) heroLeftArm.rotation.x = -2.6 + Math.sin(dp) * 0.5;
+          if (heroRightArm) heroRightArm.rotation.x = -2.6 - Math.sin(dp) * 0.5;
+          if (heroLeftLeg) heroLeftLeg.rotation.x = Math.sin(dp) * 0.5;
+          if (heroRightLeg) heroRightLeg.rotation.x = -Math.sin(dp) * 0.5;
+          if (Math.floor((heroDanceTimer + simDt) * 4) !== Math.floor(heroDanceTimer * 4)) {
+            spawnParticles(heroMesh.position.x, heroMesh.position.z, 0xffd152, 6);
           }
         } else {
           if (heroShovel) heroShovel.visible = false;

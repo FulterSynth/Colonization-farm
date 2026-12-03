@@ -537,8 +537,9 @@ export function App() {
       // Wild trees & rocks: the hero never chops himself — the order goes to the
       // matching helper (lumberjack / stonecutter). Clicking a queued one again cancels it.
       if (isNaturalResource(ent.kind)) {
-        applyEngineResult(queueResourceForWorker(cur, ent.id, Date.now()));
-        colonyAudio.play('click');
+        const res = queueResourceForWorker(cur, ent.id, Date.now());
+        applyEngineResult(res);
+        colonyAudio.play(res.changed ? 'order' : 'error');
         return;
       }
 
