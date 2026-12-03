@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameHud } from './components/GameHud';
 import { Modals } from './components/Modals';
 import { AuthScreen } from './components/AuthScreen';
-import { OnlineModal } from './components/OnlineModal';
+import { OnlineModal, type OnlineTab, type VisitTarget } from './components/OnlineModal';
+import { VisitHud } from './components/VisitHud';
 import { DailyBonusModal } from './components/DailyBonusModal';
 import { LevelUpModal } from './components/LevelUpModal';
 import { RewardFxLayer, spawnRewardsForDelta } from './components/RewardFx';
@@ -16,7 +17,11 @@ import {
   adminInstantGrowAllCrops,
   adminLevelUp,
   adminUnlockAllIslands,
+  applyNeighbourHelp,
   claimDailyBonus,
+  neighbourHelpKind,
+  neighbourHelpsLeft,
+  rewardNeighbourHelp,
   clearStationQueue,
   collectCooking,
   collectStationStorage,
@@ -60,9 +65,13 @@ import {
   setSaveListener,
 } from './game/storage';
 import {
+  clearInboxEntries,
   cloudLogout,
   cloudSaver,
+  fetchIslandSnapshot,
   getStoredSession,
+  sendNeighbourHelp,
+  watchHelpInbox,
   loadAccountSave,
   rememberLastNick,
   resumeCloudSession,
@@ -115,7 +124,17 @@ export function App() {
   const [seedPickerPlotId, setSeedPickerPlotId] = useState<string | null>(null);
   const [growingPlotId, setGrowingPlotId] = useState<string | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [leadersOpen, setLeadersOpen] = useState(false);
+  const [onlineTab, setOnlineTab] = useState<OnlineTab | null>(null);
+  // Visiting a neighbour: their island is shown instead of ours (ours keeps working meanwhile)
+  const [visit, setVisit] = useState<{
+    uid: string;
+    nick: string;
+    level: number;
+    state: ColonyState;
+    helped: string[];
+  } | null>(null);
+  const visitRef = useRef(visit);
+  visitRef.current = visit;
   const [focusedKitchenId, setFocusedKitchenId] = useState<string | null>(null);
   const [dailyDay, setDailyDay] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -150,13 +169,18 @@ export function App() {
   }, []);
 
   const applyEngineResult = useCallback(
-    (res: {
-      state: ColonyState;
-      changed: boolean;
-      events: GameFeedbackEvent[];
-      toast?: string;
-    }) => {
+    (
+      res: {
+        state: ColonyState;
+        changed: boolean;
+        events: GameFeedbackEvent[];
+        toast?: string;
+      },
+      opts: { visitFx?: boolean } = {},
+    ) => {
       const prev = stateRef.current;
+      // While visiting, effects of our own island must not pop up on the neighbour's
+      const showFx = !visitRef.current || Boolean(opts.visitFx);
       if (res.changed) {
         setGameState(res.state);
         saveColonyState(res.state);
@@ -168,7 +192,7 @@ export function App() {
         const origin = recentClick
           ? lastPointerRef.current
           : (projected ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 });
-        spawnRewardsForDelta(prev, res.state, origin);
+        if (showFx) spawnRewardsForDelta(prev, res.state, origin);
 
         if (res.state.level > prev.level) {
           const gained = res.state.level - prev.level;
@@ -182,7 +206,7 @@ export function App() {
       } else if (res.toast) {
         colonyAudio.play('error');
       }
-      if (res.events.length > 0) {
+      if (res.events.length > 0 && showFx) {
         viewportRef.current?.triggerFeedbackBurst(res.events);
       }
       if (res.toast) {
@@ -212,7 +236,7 @@ export function App() {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (e.code === 'Escape') {
-        if (leadersOpen) setLeadersOpen(false);
+        if (onlineTab) setOnlineTab(null);
         else if (profileOpen) setProfileOpen(false);
         else if (activeModal) setActiveModal(null);
         else if (focusedKitchenId) setFocusedKitchenId(null);
@@ -232,7 +256,7 @@ export function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [
-    leadersOpen,
+    onlineTab,
     profileOpen,
     focusedKitchenId,
     activeModal,
@@ -273,7 +297,7 @@ export function App() {
     setGrowingPlotId(null);
     setFocusedKitchenId(null);
     setProfileOpen(false);
-    setLeadersOpen(false);
+    setOnlineTab(null);
     setLevelUp(null);
   }, []);
 
@@ -344,6 +368,7 @@ export function App() {
       setGameState(st);
       setAccount(acc);
       setAuthNotice(null);
+      setVisit(null);
       resetUi();
       setPhase('playing');
       const tickRes = tickWorkers(st, Date.now());
@@ -363,6 +388,7 @@ export function App() {
     setActiveSaveSlot(null);
     setAccount(null);
     setAuthNotice(null);
+    setVisit(null);
     resetUi();
     setDailyDay(null);
     const fresh = createInitialState('Колоніст');
@@ -767,30 +793,162 @@ export function App() {
 
   // Requirement #1: When ANY building/worker/crop window is open, ground clicks are blocked!
   const anyFullModalOpen = Boolean(
-    activeModal || seedPickerPlotId || profileOpen || leadersOpen || levelUp || dailyDay !== null,
+    activeModal || seedPickerPlotId || profileOpen || onlineTab || levelUp || dailyDay !== null,
   );
   const anyBuildingWindowOpen = Boolean(
     focusedStationId || selectedWorkerStationId || growingPlotId || focusedKitchenId,
+  );
+
+  // Dev-only hook for browser tests: where an object of the island on screen is
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    (window as unknown as Record<string, unknown>).__projectEntity = (id: string) => {
+      const st = visitRef.current?.state ?? stateRef.current;
+      const ent = st.islands[st.activeIsland].entities.find((e) => e.id === id);
+      if (!ent) return null;
+      const c = getEntityFootprintCenter(ent.gx, ent.gz, ent.kind, ent.rotation ?? 0, ent.size);
+      return viewportRef.current?.projectGridToScreen(c.x, c.z, 0.15) ?? null;
+    };
+  }, []);
+
+  /* ------------------------------------------------------------ neighbours -- */
+
+  // Help that neighbours left for us: applied as it arrives, then cleared from the inbox
+  const appliedHelpRef = useRef(new Set<string>());
+  useEffect(() => {
+    if (phase !== 'playing' || account?.mode !== 'cloud' || !account.uid) return;
+    return watchHelpInbox(account.uid, (entries) => {
+      const fresh = entries.filter((e) => !appliedHelpRef.current.has(e.path));
+      if (fresh.length === 0) return;
+      for (const e of fresh) appliedHelpRef.current.add(e.path);
+      const items = fresh.map((e) => e.item).filter((it) => it.entityId);
+      const res = applyNeighbourHelp(stateRef.current, items, Date.now());
+      if (res.changed) {
+        applyEngineResult(res);
+        colonyAudio.play('order');
+      } else {
+        showToast(res.toast);
+      }
+      void clearInboxEntries(fresh.map((e) => e.path)).catch(() => {});
+    });
+  }, [phase, account, applyEngineResult, showToast]);
+
+  const startVisit = useCallback(
+    async (target: VisitTarget) => {
+      if (account?.mode !== 'cloud' || !account.uid) return;
+      setOnlineTab(null);
+      resetUi();
+      showToast(`Пливемо до ${target.nick}…`);
+      let snap: Awaited<ReturnType<typeof fetchIslandSnapshot>> = null;
+      try {
+        snap = await fetchIslandSnapshot(target.uid);
+      } catch {
+        showToast('Не вдалося доплисти — перевірте інтернет.');
+        colonyAudio.play('error');
+        return;
+      }
+      const parsed = snap ? parseColonyState(snap.data) : null;
+      if (!snap || !parsed) {
+        showToast(`${target.nick} ще не має острова в хмарі — загляньте пізніше.`);
+        colonyAudio.play('error');
+        return;
+      }
+      setVisit({
+        uid: target.uid,
+        nick: snap.nick || target.nick,
+        level: snap.level,
+        state: { ...parsed, activeIsland: 'home' },
+        helped: [],
+      });
+      colonyAudio.play('build');
+      showToast(`Ви в гостях у ${snap.nick || target.nick}! Допоможіть робітникам і грядкам.`);
+      trackEvent('neighbour_visit');
+    },
+    [account, resetUi, showToast],
+  );
+
+  const endVisit = useCallback(() => {
+    setVisit(null);
+    resetUi();
+  }, [resetUi]);
+
+  const pendingHelpRef = useRef(0);
+  const handleVisitClick = useCallback(
+    (entityId: string) => {
+      const v = visitRef.current;
+      if (!v || !account?.uid) return;
+      const ent = v.state.islands.home.entities.find((e) => e.id === entityId);
+      if (!ent) return;
+      const now = Date.now();
+      const kind = neighbourHelpKind(ent, now);
+      const refuse = (msg: string) => {
+        colonyAudio.play('error');
+        showToast(msg);
+      };
+      if (!kind) {
+        refuse(
+          isWorkerStation(ent.kind)
+            ? 'Цей робітник зараз не працює — підбадьорювати нікого.'
+            : ent.kind === 'plot'
+              ? ent.cropId
+                ? 'Ця грядка вже дозріла.'
+                : 'Порожня грядка — поливати нічого.'
+              : 'Тут нічим допомогти. Шукайте робітників за роботою і грядки, що ростуть.',
+        );
+        return;
+      }
+      if (v.helped.includes(entityId)) {
+        refuse(kind === 'cheer' ? 'Цього робітника ви вже підбадьорили.' : 'Цю грядку ви вже полили.');
+        return;
+      }
+      if (neighbourHelpsLeft(stateRef.current, v.uid, now) - pendingHelpRef.current <= 0) {
+        refuse('Сьогодні ви вже досить допомогли цьому сусідові — приходьте завтра!');
+        return;
+      }
+      const item = { kind, entityId, at: now, nick: stateRef.current.playerName.slice(0, 18) };
+      pendingHelpRef.current += 1;
+      setVisit((cur) =>
+        cur && cur.uid === v.uid
+          ? { ...cur, helped: [...cur.helped, entityId], state: applyNeighbourHelp(cur.state, [item], now).state }
+          : cur,
+      );
+      sendNeighbourHelp(v.uid, account.uid, item)
+        .then(() => {
+          const res = rewardNeighbourHelp(stateRef.current, v.uid, kind, ent.gx, ent.gz, Date.now());
+          if (res.changed) applyEngineResult(res, { visitFx: visitRef.current?.uid === v.uid });
+          colonyAudio.play(kind === 'cheer' ? 'order' : 'plant');
+        })
+        .catch(() => {
+          setVisit((cur) =>
+            cur && cur.uid === v.uid ? { ...cur, helped: cur.helped.filter((id) => id !== entityId) } : cur,
+          );
+          refuse('Не вдалося передати допомогу — перевірте інтернет.');
+        })
+        .finally(() => {
+          pendingHelpRef.current -= 1;
+        });
+    },
+    [account, applyEngineResult, showToast],
   );
 
   return (
     <main className="relative w-screen h-screen overflow-hidden bg-[#1581bf]">
       <IslandViewport
         ref={viewportRef}
-        gameState={gameState}
+        gameState={visit ? visit.state : gameState}
         phase={phase}
-        buildModeKind={buildModeKind}
+        buildModeKind={visit ? null : buildModeKind}
         buildRotation={buildRotation}
         ignoreEntityId={movingEntityId}
-        focusedStationId={focusedStationId}
-        suppressHeroWalk={activeTool !== 'none' || Boolean(buildModeKind)}
-        blockGroundClicks={anyBuildingWindowOpen}
+        focusedStationId={visit ? null : focusedStationId}
+        suppressHeroWalk={!visit && (activeTool !== 'none' || Boolean(buildModeKind))}
+        blockGroundClicks={!visit && anyBuildingWindowOpen}
         blockAllCanvasClicks={anyFullModalOpen}
         onRotateBuild={handleRotateBuild}
-        onEntityClick={handleEntityClick}
-        onWorkerClick={handleWorkerClick}
-        onTileBuildClick={handleTileBuildClick}
-        onHeroTaskArrive={handleHeroTaskArrive}
+        onEntityClick={visit ? handleVisitClick : handleEntityClick}
+        onWorkerClick={visit ? handleVisitClick : handleWorkerClick}
+        onTileBuildClick={visit ? () => {} : handleTileBuildClick}
+        onHeroTaskArrive={visit ? undefined : handleHeroTaskArrive}
         onLockedCliffClick={() =>
           showToast('Верхня скеля поки що недоступна — сюди ще немає підйому.')
         }
@@ -812,9 +970,21 @@ export function App() {
         />
       )}
 
+      {phase === 'playing' && visit && (
+        <VisitHud
+          hostNick={visit.nick}
+          hostLevel={visit.level}
+          me={gameState}
+          helpsLeft={neighbourHelpsLeft(gameState, visit.uid, now)}
+          toast={toast}
+          popups={popups}
+          onHome={endVisit}
+        />
+      )}
+
       {phase === 'playing' && (
         <>
-          <GameHud
+          {!visit && <GameHud
             state={gameState}
             now={now}
             activeTool={activeTool}
@@ -871,14 +1041,14 @@ export function App() {
             onSpeedUpCooking={(id) => applyEngineResult(speedUpCooking(stateRef.current, id, Date.now()))}
             muted={muted}
             onToggleMute={handleToggleMute}
-            onOpenLeaders={() => {
+            onOpenOnline={(tab) => {
               setActiveModal(null);
               setFocusedStationId(null);
               setFocusedKitchenId(null);
               setSelectedWorkerStationId(null);
-              setLeadersOpen(true);
+              setOnlineTab(tab);
             }}
-          />
+          />}
 
           {dailyDay !== null && !levelUp && (
             <DailyBonusModal
@@ -914,8 +1084,14 @@ export function App() {
             onAdminAction={handleAdminAction}
           />
 
-          {leadersOpen && (
-            <OnlineModal account={account} state={gameState} onClose={() => setLeadersOpen(false)} />
+          {onlineTab && (
+            <OnlineModal
+              account={account}
+              state={gameState}
+              initialTab={onlineTab}
+              onClose={() => setOnlineTab(null)}
+              onVisit={(target) => void startVisit(target)}
+            />
           )}
 
           {/* Profile: who is playing + log out */}

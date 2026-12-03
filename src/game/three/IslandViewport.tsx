@@ -111,7 +111,7 @@ export interface IslandViewportHandle {
   enqueueHeroTask: (task: HeroQueuedTask) => void;
   clearHeroTasks: () => void;
   /** Projects a grid cell to viewport pixel coordinates (for flying reward icons) */
-  projectGridToScreen: (gx: number, gz: number) => { x: number; y: number } | null;
+  projectGridToScreen: (gx: number, gz: number, lift?: number) => { x: number; y: number } | null;
 }
 
 interface IslandViewportProps {
@@ -433,7 +433,7 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
       syncEntities: () => void;
       syncIslandPalette: () => void;
       syncBuildGhost: () => void;
-      projectGrid: (gx: number, gz: number) => { x: number; y: number } | null;
+      projectGrid: (gx: number, gz: number, lift?: number) => { x: number; y: number } | null;
     } | null>(null);
 
     useImperativeHandle(ref, () => ({
@@ -441,7 +441,7 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
       triggerFeedbackBurst: (events) => apiRef.current?.triggerBurst(events),
       enqueueHeroTask: (task) => apiRef.current?.enqueueHeroTask(task),
       clearHeroTasks: () => apiRef.current?.clearHeroTasks(),
-      projectGridToScreen: (gx, gz) => apiRef.current?.projectGrid(gx, gz) ?? null,
+      projectGridToScreen: (gx, gz, lift) => apiRef.current?.projectGrid(gx, gz, lift) ?? null,
     }));
 
     useEffect(() => {
@@ -2559,11 +2559,11 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
             callbacksRef.current.onPopupsSpawn(popups);
           }
         },
-        projectGrid: (gx: number, gz: number) => {
+        projectGrid: (gx: number, gz: number, lift = 1.2) => {
           const rect = renderer.domElement.getBoundingClientRect();
           const wx = gx * TILE_SIZE;
           const wz = gz * TILE_SIZE;
-          _vec3.set(wx, getTerrainHeight(wx, wz) + 1.2, wz);
+          _vec3.set(wx, getTerrainHeight(wx, wz) + lift, wz);
           _vec3.project(camera);
           if (_vec3.z < -1 || _vec3.z > 1) return null;
           return {

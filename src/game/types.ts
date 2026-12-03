@@ -116,6 +116,8 @@ export interface ColonyState {
   islands: Record<IslandId, IslandMapState>;
   stats: PlayerStats;
   lastSavedAt: number;
+  /** Help given to neighbours today (uid -> times), for the daily limit */
+  helpGiven?: { day: string; counts: Record<string, number> };
 }
 
 export interface CropDef {

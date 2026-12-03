@@ -54,6 +54,17 @@ function num(v: unknown, fallback: number): number {
 }
 
 /** Parses and repairs a saved game. Accepts saves from versions 8–14. */
+function sanitizeHelpGiven(raw: unknown): ColonyState['helpGiven'] {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as { day?: unknown; counts?: unknown };
+  if (typeof r.day !== 'string' || !r.counts || typeof r.counts !== 'object') return undefined;
+  const counts: Record<string, number> = {};
+  for (const [k, v] of Object.entries(r.counts)) {
+    if (typeof v === 'number' && Number.isFinite(v) && v > 0) counts[k] = Math.floor(v);
+  }
+  return { day: r.day, counts };
+}
+
 export function parseColonyState(raw: string | null): ColonyState | null {
   try {
     if (!raw) return null;
@@ -152,6 +163,7 @@ export function parseColonyState(raw: string | null): ColonyState | null {
       resources: cleanResources,
       storedBuildings: cleanStored,
       stats: { ...fallback.stats, ...(parsed.stats ?? {}) },
+      helpGiven: sanitizeHelpGiven(parsed.helpGiven),
       islands: {
         home: { ...fallback.islands.home, ...(parsed.islands.home ?? {}), entities: homeEnts },
         treasure: {

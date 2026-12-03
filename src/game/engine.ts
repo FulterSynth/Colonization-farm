@@ -1912,3 +1912,125 @@ export function adminLevelUp(prevState: ColonyState): EngineResult {
     toast: `Адмін: рівень підвищено до ${state.level}!`,
   };
 }
+
+/* ============================================================================
+ * NEIGHBOURS: help between islands
+ * A visitor cheers a neighbour's helper or waters a growing bed. The help goes into the
+ * neighbour's inbox and the owner's game applies it (nobody edits someone else's save).
+ * ========================================================================== */
+
+export const NEIGHBOUR_HELPS_PER_DAY = 5;
+/** "Підбадьорити робітника": the current hit is 5 minutes shorter */
+export const CHEER_WORKER_MS = 5 * 60_000;
+/** "Полити грядку": a fifth of the remaining growing time */
+export const WATER_FRACTION = 0.2;
+export const HELP_REWARD_COINS = 10;
+export const HELP_REWARD_XP = 5;
+
+export type NeighbourHelpKind = 'cheer' | 'water';
+
+export interface NeighbourHelpItem {
+  kind: NeighbourHelpKind;
+  entityId: string;
+  at: number;
+  /** Nickname of the helper */
+  nick: string;
+}
+
+/** What a visitor can do with this object right now, if anything */
+export function neighbourHelpKind(ent: MapEntity, now = Date.now()): NeighbourHelpKind | null {
+  if (isWorkerStation(ent.kind) && !isUnderConstruction(ent) && getWorkerRemainingMs(ent, now) > 0) return 'cheer';
+  if (ent.kind === 'plot' && ent.cropId && ent.plantedAt && !isCropReady(ent, now)) return 'water';
+  return null;
+}
+
+/** How many more times today this player may help the given neighbour */
+export function neighbourHelpsLeft(state: ColonyState, targetUid: string, now = Date.now()): number {
+  const given = state.helpGiven;
+  if (!given || given.day !== localDayKey(now)) return NEIGHBOUR_HELPS_PER_DAY;
+  return Math.max(0, NEIGHBOUR_HELPS_PER_DAY - (given.counts[targetUid] ?? 0));
+}
+
+/** The helper's side: counts the help against today's limit and pays the reward */
+export function rewardNeighbourHelp(
+  prevState: ColonyState,
+  targetUid: string,
+  kind: NeighbourHelpKind,
+  gx: number,
+  gz: number,
+  now = Date.now(),
+): EngineResult {
+  if (neighbourHelpsLeft(prevState, targetUid, now) <= 0) {
+    return {
+      state: prevState,
+      changed: false,
+      events: [],
+      toast: 'Сьогодні ви вже досить допомогли цьому сусідові — приходьте завтра!',
+    };
+  }
+  const state = cloneState(prevState);
+  const day = localDayKey(now);
+  const counts = state.helpGiven?.day === day ? { ...state.helpGiven.counts } : {};
+  counts[targetUid] = (counts[targetUid] ?? 0) + 1;
+  state.helpGiven = { day, counts };
+  state.coins += HELP_REWARD_COINS;
+  const events = [
+    makeEvent(gx, gz, kind === 'cheer' ? 'Робітник підбадьорений! −5 хв' : 'Грядку полито! −20% часу', 'info', true),
+    makeEvent(gx, gz, `+${HELP_REWARD_COINS} монет`, 'gold'),
+    makeEvent(gx, gz, `+${HELP_REWARD_XP} досвіду`, 'xp'),
+  ];
+  addXp(state, HELP_REWARD_XP, events, gx, gz);
+  bump(state, 'help');
+  return { state, changed: true, events };
+}
+
+function findEntityAnywhere(state: ColonyState, id: string): { ent: MapEntity; islandId: IslandId } | null {
+  for (const islandId of Object.keys(state.islands) as IslandId[]) {
+    const ent = state.islands[islandId].entities.find((e) => e.id === id);
+    if (ent) return { ent, islandId };
+  }
+  return null;
+}
+
+/** The owner's side: applies help that neighbours left in the inbox */
+export function applyNeighbourHelp(
+  prevState: ColonyState,
+  items: NeighbourHelpItem[],
+  now = Date.now(),
+): EngineResult {
+  if (items.length === 0) return { state: prevState, changed: false, events: [] };
+  const state = cloneState(prevState);
+  const events: GameFeedbackEvent[] = [];
+  const helpers = new Set<string>();
+  let applied = 0;
+  for (const item of items) {
+    helpers.add(item.nick);
+    const found = findEntityAnywhere(state, item.entityId);
+    if (!found) continue;
+    const { ent, islandId } = found;
+    let text: string | null = null;
+    if (item.kind === 'cheer' && isWorkerStation(ent.kind) && ent.harvestStartedAt && getWorkerRemainingMs(ent, now) > 0) {
+      // Never past the end of the current hit: the helper finishes it, not several at once
+      ent.harvestStartedAt = Math.max(ent.harvestStartedAt - CHEER_WORKER_MS, now - WORKER_HARVEST_DURATION_MS);
+      text = `${item.nick}: робітник бадьоріший!`;
+    } else if (item.kind === 'water' && ent.kind === 'plot' && ent.cropId && ent.plantedAt && !isCropReady(ent, now)) {
+      const remaining = ent.plantedAt + CROPS[ent.cropId].growDurationSec * 1000 - now;
+      ent.plantedAt -= Math.max(0, remaining) * WATER_FRACTION;
+      text = `${item.nick}: грядку полито`;
+    }
+    if (!text) continue;
+    applied += 1;
+    if (islandId === state.activeIsland) events.push(makeEvent(ent.gx, ent.gz, text, 'info'));
+  }
+  const who = [...helpers].join(', ');
+  if (applied === 0) {
+    return { state: prevState, changed: false, events: [], toast: `${who} заходили в гості.` };
+  }
+  bump(state, 'helped', applied);
+  return {
+    state,
+    changed: true,
+    events,
+    toast: `Сусіди допомогли (${who}): ${applied} ${applied === 1 ? 'раз' : applied < 5 ? 'рази' : 'разів'}!`,
+  };
+}

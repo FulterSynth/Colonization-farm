@@ -8,7 +8,11 @@
  * Database layout:
  *   /profiles/{uid}   = { nick, createdAt }
  *   /nicknames/{key}  = uid              (key = hex of the lower-cased nickname)
- *   /saves/{uid}      = { data: <save JSON text>, savedAt, v }
+ *   /saves/{uid}      = { data: <save JSON text>, savedAt, v }      (owner only)
+ *   /leaderboard/{uid}= { nick, level, score, updatedAt }
+ *   /islands/{uid}    = { nick, level, updatedAt, data }              (what visitors see)
+ *   /neighbours/{uid}/{otherUid} = time added                       (always both ways)
+ *   /help/{uid}/{helperUid}/{id} = { kind, entityId, at, nick }      (inbox the owner applies)
  */
 import {
   getSessionAccount,
@@ -18,6 +22,7 @@ import {
   validateNick,
   validatePassword,
 } from '../game/auth';
+import type { NeighbourHelpItem } from '../game/engine';
 import { readSaveSlotRaw, savedAtOf, writeSaveSlotRaw } from '../game/storage';
 import { getFirebase, trackEvent, withTimeout } from './firebase';
 import {
@@ -298,13 +303,23 @@ export async function cloudLogout(): Promise<void> {
 /* Saves                                                                */
 /* ------------------------------------------------------------------ */
 
-async function writeCloudSave(uid: string, raw: string): Promise<void> {
+async function writeCloudSave(uid: string, raw: string, withIsland = false): Promise<void> {
   const { db } = await getFirebase();
   const { ref, set } = await import('firebase/database');
   const entry = leaderEntryFromSave(raw);
-  // The leaderboard row is a bonus: a failure there must not fail the save
-  const board = entry ? set(ref(db, `leaderboard/${uid}`), entry).catch(() => {}) : Promise.resolve();
-  await Promise.all([set(ref(db, `saves/${uid}`), { data: raw, savedAt: savedAtOf(raw), v: 1 }), board]);
+  // The leaderboard row and the visitors' copy are extras: a failure there must not fail the save
+  const extras: Promise<unknown>[] = [];
+  if (entry) {
+    extras.push(set(ref(db, `leaderboard/${uid}`), entry).catch(() => {}));
+    if (withIsland) {
+      extras.push(
+        set(ref(db, `islands/${uid}`), { nick: entry.nick, level: entry.level, updatedAt: entry.updatedAt, data: raw }).catch(
+          () => {},
+        ),
+      );
+    }
+  }
+  await Promise.all([set(ref(db, `saves/${uid}`), { data: raw, savedAt: savedAtOf(raw), v: 1 }), ...extras]);
 }
 
 async function readCloudSave(uid: string): Promise<SaveCandidate | null> {
@@ -356,6 +371,175 @@ export async function fetchLeaderboard(): Promise<LeaderRow[]> {
   return rankLeaders(snap.val());
 }
 
+/* ------------------------------------------------------------------ */
+/* Neighbours                                                           */
+/* ------------------------------------------------------------------ */
+
+export interface NeighbourInfo {
+  uid: string;
+  nick: string;
+  level: number;
+  since: number;
+}
+
+async function database() {
+  const { db } = await withTimeout(getFirebase(), AUTH_TIMEOUT_MS);
+  const mod = await import('firebase/database');
+  return { db, ...mod };
+}
+
+/** The player id behind a nickname, or null */
+export async function findPlayerByNick(nick: string): Promise<string | null> {
+  if (!normalizeNick(nick)) return null;
+  const { db, ref, get } = await database();
+  const snap = await withTimeout(get(ref(db, `nicknames/${nickKey(nick)}`)), READ_TIMEOUT_MS);
+  const uid = snap.val();
+  return typeof uid === 'string' && uid ? uid : null;
+}
+
+export async function fetchNeighbours(myUid: string): Promise<NeighbourInfo[]> {
+  const { db, ref, get } = await database();
+  const snap = await withTimeout(get(ref(db, `neighbours/${myUid}`)), READ_TIMEOUT_MS);
+  const list = Object.entries((snap.val() ?? {}) as Record<string, unknown>).filter(([uid]) => uid !== myUid);
+  const rows = await Promise.all(
+    list.map(async ([uid, since]): Promise<NeighbourInfo> => {
+      try {
+        const row = (await withTimeout(get(ref(db, `leaderboard/${uid}`)), READ_TIMEOUT_MS)).val() as {
+          nick?: unknown;
+          level?: unknown;
+        } | null;
+        let nick = typeof row?.nick === 'string' ? row.nick : '';
+        if (!nick) {
+          const p = (await withTimeout(get(ref(db, `profiles/${uid}/nick`)), READ_TIMEOUT_MS)).val();
+          nick = typeof p === 'string' ? p : 'Колоніст';
+        }
+        return { uid, nick, level: typeof row?.level === 'number' ? row.level : 1, since: Number(since) || 0 };
+      } catch {
+        return { uid, nick: 'Колоніст', level: 1, since: Number(since) || 0 };
+      }
+    }),
+  );
+  return rows.sort((a, b) => b.level - a.level || a.nick.localeCompare(b.nick));
+}
+
+/** Neighbours are mutual: both lists get the entry */
+export async function addNeighbour(myUid: string, otherUid: string): Promise<void> {
+  if (myUid === otherUid) return;
+  const { db, ref, update } = await database();
+  const now = Date.now();
+  await withTimeout(
+    update(ref(db), { [`neighbours/${myUid}/${otherUid}`]: now, [`neighbours/${otherUid}/${myUid}`]: now }),
+    READ_TIMEOUT_MS,
+  );
+  trackEvent('neighbour_add');
+}
+
+export async function removeNeighbour(myUid: string, otherUid: string): Promise<void> {
+  const { db, ref, update } = await database();
+  await withTimeout(
+    update(ref(db), { [`neighbours/${myUid}/${otherUid}`]: null, [`neighbours/${otherUid}/${myUid}`]: null }),
+    READ_TIMEOUT_MS,
+  );
+}
+
+/** The neighbour's island as visitors see it (their latest synced save), or null */
+export async function fetchIslandSnapshot(uid: string): Promise<{ nick: string; level: number; data: string } | null> {
+  const { db, ref, get } = await database();
+  const val = (await withTimeout(get(ref(db, `islands/${uid}`)), READ_TIMEOUT_MS)).val() as {
+    nick?: unknown;
+    level?: unknown;
+    data?: unknown;
+  } | null;
+  if (!val || typeof val.data !== 'string') return null;
+  return {
+    nick: typeof val.nick === 'string' ? val.nick : 'Колоніст',
+    level: typeof val.level === 'number' ? val.level : 1,
+    data: val.data,
+  };
+}
+
+/** Leaves help in the neighbour's inbox; their game applies it */
+export async function sendNeighbourHelp(targetUid: string, myUid: string, item: NeighbourHelpItem): Promise<void> {
+  const { db, ref, push, set } = await database();
+  const slot = push(ref(db, `help/${targetUid}/${myUid}`));
+  await withTimeout(set(slot, item), READ_TIMEOUT_MS);
+  trackEvent('neighbour_help', { kind: item.kind });
+}
+
+export interface InboxEntry {
+  /** Database path of the entry, to delete it once applied */
+  path: string;
+  item: NeighbourHelpItem;
+}
+
+function inboxEntries(uid: string, raw: unknown): InboxEntry[] {
+  const out: InboxEntry[] = [];
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [helper, items] of Object.entries(raw as Record<string, unknown>)) {
+    if (!items || typeof items !== 'object') continue;
+    for (const [key, v] of Object.entries(items as Record<string, unknown>)) {
+      const it = v as Partial<NeighbourHelpItem> | null;
+      const path = `help/${uid}/${helper}/${key}`;
+      if (!it || (it.kind !== 'cheer' && it.kind !== 'water') || typeof it.entityId !== 'string') {
+        out.push({ path, item: { kind: 'cheer', entityId: '', at: 0, nick: '' } });
+        continue;
+      }
+      out.push({
+        path,
+        item: {
+          kind: it.kind,
+          entityId: it.entityId,
+          at: Number(it.at) || 0,
+          nick: typeof it.nick === 'string' && it.nick ? it.nick : 'Сусід',
+        },
+      });
+    }
+  }
+  return out;
+}
+
+/** Calls back with the help waiting in the inbox (now and whenever more arrives). Returns "stop". */
+export function watchHelpInbox(uid: string, onEntries: (entries: InboxEntry[]) => void): () => void {
+  let stop: (() => void) | null = null;
+  let cancelled = false;
+  void database()
+    .then(({ db, ref, onValue }) => {
+      if (cancelled) return;
+      stop = onValue(
+        ref(db, `help/${uid}`),
+        (snap) => {
+          const entries = inboxEntries(uid, snap.val());
+          if (entries.length > 0) onEntries(entries);
+        },
+        () => {},
+      );
+    })
+    .catch(() => {});
+  return () => {
+    cancelled = true;
+    stop?.();
+  };
+}
+
+export async function clearInboxEntries(paths: string[]): Promise<void> {
+  if (paths.length === 0) return;
+  const { db, ref, update } = await database();
+  await withTimeout(update(ref(db), Object.fromEntries(paths.map((p) => [p, null]))), READ_TIMEOUT_MS);
+}
+
+/** Whether the current Firebase user is this account (visiting needs a live online session) */
+export async function isSignedInAs(uid: string): Promise<boolean> {
+  try {
+    const { auth } = await withTimeout(getFirebase(), AUTH_TIMEOUT_MS);
+    await withTimeout(auth.authStateReady(), AUTH_TIMEOUT_MS);
+    return auth.currentUser?.uid === uid;
+  } catch {
+    return false;
+  }
+}
+
+const ISLAND_SNAPSHOT_MS = 60_000;
+
 /**
  * Uploads the island at most once per 10 seconds while playing, and right away when the page is
  * hidden or the player logs out.
@@ -370,10 +554,13 @@ class CloudSaver {
   private baseSavedAt = 0;
   private verified = false;
   private onConflict: ((raw: string) => void) | null = null;
+  /** When visitors' copy of the island was last refreshed */
+  private islandAt = 0;
 
   start(uid: string, baseSavedAt: number, verified: boolean, onConflict: (raw: string) => void): void {
     this.stop();
     this.uid = uid;
+    this.islandAt = 0;
     this.baseSavedAt = baseSavedAt;
     this.verified = verified;
     this.onConflict = onConflict;
@@ -414,8 +601,11 @@ class CloudSaver {
           return;
         }
       }
-      await withTimeout(writeCloudSave(uid, raw), READ_TIMEOUT_MS);
-      if (this.uid === uid) this.lastSent = raw;
+      const withIsland = Date.now() - this.islandAt >= ISLAND_SNAPSHOT_MS;
+      await withTimeout(writeCloudSave(uid, raw, withIsland), READ_TIMEOUT_MS);
+      if (this.uid !== uid) return;
+      this.lastSent = raw;
+      if (withIsland) this.islandAt = Date.now();
     })();
     try {
       await this.inFlight;

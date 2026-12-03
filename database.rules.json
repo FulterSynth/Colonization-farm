@@ -52,6 +52,33 @@
           ".validate": false
         }
       }
+    },
+    "islands": {
+      "$uid": {
+        ".read": "auth != null",
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['nick', 'level', 'updatedAt', 'data']) && newData.child('data').isString() && newData.child('data').val().length < 5000000"
+      }
+    },
+    "neighbours": {
+      "$owner": {
+        ".read": "auth != null && auth.uid === $owner",
+        "$other": {
+          ".write": "auth != null && $owner !== $other && (auth.uid === $owner || auth.uid === $other)",
+          ".validate": "newData.isNumber()"
+        }
+      }
+    },
+    "help": {
+      "$target": {
+        ".read": "auth != null && auth.uid === $target",
+        "$helper": {
+          ".write": "auth != null && (auth.uid === $target || (auth.uid === $helper && root.child('neighbours').child($target).child($helper).exists()))",
+          "$item": {
+            ".validate": "newData.hasChildren(['kind', 'entityId', 'at', 'nick']) && (newData.child('kind').val() === 'cheer' || newData.child('kind').val() === 'water') && newData.child('entityId').isString() && newData.child('entityId').val().length <= 80 && newData.child('at').isNumber() && newData.child('nick').isString() && newData.child('nick').val().length <= 18"
+          }
+        }
+      }
     }
   }
 }

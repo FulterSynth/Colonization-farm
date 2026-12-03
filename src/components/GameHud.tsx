@@ -58,6 +58,7 @@ import {
   RubyIcon,
   BarnIcon,
   MarketStallIcon,
+  NeighboursIcon,
   TrophyIcon,
   SpeakerIcon,
   StoneIcon,
@@ -72,7 +73,7 @@ import {
 import { BuildingIllustration, CropIllustration, ResourceIllustration } from './ShopIllustrations';
 import { useTweenedNumber } from './RewardFx';
 
-const POPUP_TONE_COLOR: Record<string, string> = {
+export const POPUP_TONE_COLOR: Record<string, string> = {
   gold: '#ffe14d',
   xp: '#86e1ff',
   wood: '#ffc58a',
@@ -127,7 +128,7 @@ interface GameHudProps {
   onSpeedUpCooking: (kitchenId: string) => void;
   muted: boolean;
   onToggleMute: () => void;
-  onOpenLeaders: () => void;
+  onOpenOnline: (tab: 'leaders' | 'neighbours') => void;
 }
 
 export function GameHud({
@@ -167,7 +168,7 @@ export function GameHud({
   onSpeedUpCooking,
   muted,
   onToggleMute,
-  onOpenLeaders,
+  onOpenOnline,
 }: GameHudProps) {
   const shownCoins = useTweenedNumber(state.coins);
   const shownRubies = useTweenedNumber(state.rubies);
@@ -1116,8 +1117,18 @@ export function GameHud({
       >
         <button
           type="button"
+          data-testid="hud-neighbours-btn"
+          onClick={() => onOpenOnline('neighbours')}
+          className="hud-round group !w-14 !h-14 sm:!w-16 sm:!h-16"
+          aria-label="Сусіди"
+        >
+          <NeighboursIcon className="w-10 h-10 sm:w-11 sm:h-11 -mt-0.5 group-hover:rotate-[6deg] transition-transform" />
+          <span className="hud-round-label toon-text-sm text-[11px] sm:text-xs">Сусіди</span>
+        </button>
+        <button
+          type="button"
           data-testid="hud-leaders-btn"
-          onClick={onOpenLeaders}
+          onClick={() => onOpenOnline('leaders')}
           className="hud-round group !w-14 !h-14 sm:!w-16 sm:!h-16"
           aria-label="Лідери"
         >

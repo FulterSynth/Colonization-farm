@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   BUILDINGS,
+  CROPS,
   CROP_LIST,
   getEffectiveFootprint,
   RECIPE_LIST,
@@ -13,7 +14,15 @@ import { getActiveQuests } from './quests';
 import { parseColonyState } from './storage';
 import {
   adminCollectAllStations,
+  applyNeighbourHelp,
+  CHEER_WORKER_MS,
   claimDailyBonus,
+  HELP_REWARD_COINS,
+  HELP_REWARD_XP,
+  NEIGHBOUR_HELPS_PER_DAY,
+  neighbourHelpKind,
+  neighbourHelpsLeft,
+  rewardNeighbourHelp,
   clearStationQueue,
   getResourceWorkStatus,
   LEVEL_UP_RUBIES,
@@ -681,3 +690,70 @@ test('expanded starter island is denser while keeping central meadow clear and w
   assert.ok(walkBetween.waypoints.length > 0);
 });
 
+
+/* -------------------------------------------------------- neighbours -- */
+
+test('neighbour help: the visitor is paid per help, at most 5 times a day per neighbour', () => {
+  const day1 = new Date(2026, 5, 10, 12).getTime();
+  let st = createInitialState('Гість');
+  const coins0 = st.coins;
+  for (let i = 0; i < NEIGHBOUR_HELPS_PER_DAY; i += 1) {
+    const res = rewardNeighbourHelp(st, 'uid-a', 'cheer', 0, 0, day1 + i);
+    assert.equal(res.changed, true);
+    st = res.state;
+  }
+  assert.equal(st.coins, coins0 + NEIGHBOUR_HELPS_PER_DAY * HELP_REWARD_COINS);
+  assert.equal(st.xp, NEIGHBOUR_HELPS_PER_DAY * HELP_REWARD_XP);
+  assert.equal(neighbourHelpsLeft(st, 'uid-a', day1), 0);
+  const sixth = rewardNeighbourHelp(st, 'uid-a', 'water', 0, 0, day1);
+  assert.equal(sixth.changed, false);
+  assert.match(sixth.toast ?? '', /завтра/);
+  // Another neighbour has their own limit, and tomorrow starts afresh
+  assert.equal(neighbourHelpsLeft(st, 'uid-b', day1), NEIGHBOUR_HELPS_PER_DAY);
+  assert.equal(neighbourHelpsLeft(st, 'uid-a', day1 + 24 * 3600_000), NEIGHBOUR_HELPS_PER_DAY);
+  // The counter survives a save and load
+  const loaded = parseColonyState(JSON.stringify({ ...st, version: 14 }))!;
+  assert.equal(neighbourHelpsLeft(loaded, 'uid-a', day1), 0);
+});
+
+test('neighbour help: cheering shortens the hit by 5 min (never past its end), watering cuts a fifth of the wait', () => {
+  const t0 = 7_000_000;
+  let st = tickWorkers(createInitialState('Господар'), t0).state;
+  const lj = stationOf(st, 'starter_lumberjack');
+  assert.equal(neighbourHelpKind(lj, t0 + 60_000), 'cheer');
+  const now = t0 + 60_000;
+  // Planted a moment ago, so it is still growing
+  st = plantCrop(st, 'plot_3', 'wheat', now - 5_000).state;
+  const plot = stationOf(st, 'plot_3');
+  assert.equal(neighbourHelpKind(plot, now), 'water');
+
+  const res = applyNeighbourHelp(
+    st,
+    [
+      { kind: 'cheer', entityId: 'starter_lumberjack', at: now, nick: 'Мавка' },
+      { kind: 'water', entityId: 'plot_3', at: now, nick: 'Мавка' },
+      { kind: 'cheer', entityId: 'gone_station', at: now, nick: 'Мавка' },
+    ],
+    now,
+  );
+  assert.equal(res.changed, true);
+  assert.match(res.toast ?? '', /Мавка/);
+  assert.equal(stationOf(res.state, 'starter_lumberjack').harvestStartedAt, lj.harvestStartedAt! - CHEER_WORKER_MS);
+  const growMs = CROPS.wheat.growDurationSec * 1000;
+  const remainingBefore = plot.plantedAt! + growMs - now;
+  const remainingAfter = stationOf(res.state, 'plot_3').plantedAt! + growMs - now;
+  assert.ok(Math.abs(remainingAfter - remainingBefore * 0.8) < 2, `${remainingAfter} vs ${remainingBefore}`);
+
+  // Lots of cheering finishes the current hit, but does not skip whole hits
+  let many = st;
+  const items = Array.from({ length: 6 }, () => ({ kind: 'cheer' as const, entityId: 'starter_lumberjack', at: now, nick: 'Дід' }));
+  many = applyNeighbourHelp(many, items, now).state;
+  assert.equal(stationOf(many, 'starter_lumberjack').harvestStartedAt, now - WORKER_HARVEST_DURATION_MS);
+  const ticked = tickWorkers(many, now);
+  assert.equal(getStationStoredItems(stationOf(ticked.state, 'starter_lumberjack')).length, 1, 'exactly one hit done');
+
+  // Nothing to help with: the visit is still mentioned, the island is untouched
+  const idle = applyNeighbourHelp(st, [{ kind: 'water', entityId: 'nope', at: now, nick: 'Кум' }], now);
+  assert.equal(idle.changed, false);
+  assert.match(idle.toast ?? '', /Кум заходили/);
+});
