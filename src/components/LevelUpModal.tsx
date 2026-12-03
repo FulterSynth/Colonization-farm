@@ -78,10 +78,12 @@ export function LevelUpModal({ level, levelsGained, onClose }: LevelUpModalProps
                 <CoinIcon className="w-9 h-9" />
                 <span className="font-black text-xl text-[#6a3c0c]">+{LEVEL_UP_COINS * levelsGained}</span>
               </div>
-              <div className="farm-card px-4 py-2 flex items-center gap-2">
-                <RubyIcon className="w-9 h-9" />
-                <span className="font-black text-xl text-[#6a3c0c]">+{LEVEL_UP_RUBIES * levelsGained}</span>
-              </div>
+              {LEVEL_UP_RUBIES > 0 && (
+                <div className="farm-card px-4 py-2 flex items-center gap-2">
+                  <RubyIcon className="w-9 h-9" />
+                  <span className="font-black text-xl text-[#6a3c0c]">+{LEVEL_UP_RUBIES * levelsGained}</span>
+                </div>
+              )}
             </div>
             <button
               type="button"

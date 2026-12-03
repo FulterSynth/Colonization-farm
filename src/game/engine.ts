@@ -43,8 +43,11 @@ export interface EngineResult {
   toast?: string;
 }
 
-/** 3 real minutes per single resource harvest cycle */
-export const WORKER_HARVEST_DURATION_MS = 3 * 60 * 1000;
+/**
+ * Helpers (lumberjack / stonecutter) bring one log or stone every 15 real minutes,
+ * like the hired workers of classic social farms.
+ */
+export const WORKER_HARVEST_DURATION_MS = 15 * 60 * 1000;
 
 /** Each worker dirt yard holds 3 piles × 3 items = 9 total resources before resting on the beach lounger */
 export const STATION_MAX_PILES = 3;
@@ -546,7 +549,8 @@ export function createInitialState(playerName = 'Колоніст'): ColonyState
     level: 1,
     xp: 0,
     coins: 280,
-    rubies: 15,
+    // Rubies can't be earned yet, so every colony starts (and stays) at zero
+    rubies: 0,
     energy: MAX_ENERGY(1),
     energyUpdatedAt: Date.now(),
     counters: {},
@@ -619,7 +623,7 @@ function cloneState(state: ColonyState): ColonyState {
 
 /** Rewards granted for every new level */
 export const LEVEL_UP_COINS = 50;
-export const LEVEL_UP_RUBIES = 2;
+export const LEVEL_UP_RUBIES = 0;
 
 function addXp(state: ColonyState, amount: number, events: GameFeedbackEvent[], gx = 0, gz = 0): void {
   if (amount <= 0) return;
@@ -777,9 +781,9 @@ export function claimQuest(prevState: ColonyState, questId: string, now = Date.n
 export const DAILY_REWARDS: Array<{ coins: number; energy: number; rubies: number }> = [
   { coins: 50, energy: 5, rubies: 0 },
   { coins: 80, energy: 8, rubies: 0 },
-  { coins: 100, energy: 10, rubies: 1 },
-  { coins: 150, energy: 12, rubies: 1 },
-  { coins: 200, energy: 15, rubies: 3 },
+  { coins: 100, energy: 10, rubies: 0 },
+  { coins: 150, energy: 12, rubies: 0 },
+  { coins: 200, energy: 15, rubies: 0 },
 ];
 
 export function localDayKey(now = Date.now()): string {
@@ -869,6 +873,25 @@ export function isCropReady(entity: MapEntity, now = Date.now()): boolean {
  * Ensures a worker station's activeTargetId & harvestStartedAt are in sync with its queue and pile capacity.
  * If 3/3 piles (9/9) are full, the worker pauses on the beach lounger (`harvestStartedAt = null`)!
  */
+/** Nearest reachable tree (lumberjack) or rock (stonecutter) for a helper with no orders */
+function pickNearestResourceForStation(station: MapEntity, island: IslandMapState): string | null {
+  const wantsTrees = station.kind === 'lumberjack_hut';
+  const cx = station.gx + 1;
+  const cz = station.gz + 1;
+  const candidates = island.entities
+    .filter(
+      (e) =>
+        (wantsTrees ? isNaturalTree(e.kind) : isNaturalRock(e.kind)) && !isEntityOnLockedCliff(e),
+    )
+    .map((e) => ({ e, d: (e.gx - cx) ** 2 + (e.gz - cz) ** 2 }))
+    .sort((a, b) => a.d - b.d)
+    .slice(0, 8);
+  for (const { e } of candidates) {
+    if (canWorkerReachEntity(island, station, e)) return e.id;
+  }
+  return null;
+}
+
 function ensureStationActiveTarget(
   station: MapEntity,
   island: IslandMapState,
@@ -889,9 +912,15 @@ function ensureStationActiveTarget(
   }
 
   if (validQueue.length === 0) {
-    station.activeTargetId = null;
-    station.harvestStartedAt = null;
-    return;
+    // No manual orders: the helper picks the nearest reachable tree / rock on his own
+    const autoId = pickNearestResourceForStation(station, island);
+    if (!autoId) {
+      station.activeTargetId = null;
+      station.harvestStartedAt = null;
+      return;
+    }
+    validQueue.push(autoId);
+    station.workQueue = validQueue;
   }
 
   // Pick the first REACHABLE target in the queue (workers NEVER harvest trees/rocks they cannot walk to!)
@@ -1160,6 +1189,92 @@ function completeStationHarvestCycle(
   return true;
 }
 
+/** What a felled tree / broken rock gives, by size (logs or stones, coins, XP) */
+export const RESOURCE_YIELDS: Record<ResourceSize, { items: number; coins: number; xp: number }> = {
+  small: { items: 1, coins: 3, xp: 4 },
+  medium: { items: 2, coins: 6, xp: 8 },
+  large: { items: 4, coins: 10, xp: 14 },
+};
+/** Energy spent per hit of the axe / pickaxe */
+export const CHOP_ENERGY_COST = 1;
+
+/**
+ * The player's own axe / pickaxe hit on a wild tree or rock.
+ * Each hit costs energy and gives a little XP; the last hit fells it and drops the loot.
+ */
+export function chopResource(prevState: ColonyState, entityId: string, now = Date.now()): EngineResult {
+  const island0 = getActiveIsland(prevState);
+  const target0 = island0.entities.find((e) => e.id === entityId);
+  if (!target0 || !isNaturalResource(target0.kind)) {
+    return { state: prevState, changed: false, events: [] };
+  }
+  if (isEntityOnLockedCliff(target0)) {
+    return {
+      state: prevState,
+      changed: false,
+      events: [],
+      toast: 'Верхня скеля поки що недоступна — сюди ще немає підйому.',
+    };
+  }
+  const state = cloneState(prevState);
+  if (!spendEnergy(state, CHOP_ENERGY_COST, now)) return noEnergy(prevState);
+  const island = getActiveIsland(state);
+  const target = island.entities.find((e) => e.id === entityId)!;
+  const isTree = isNaturalTree(target.kind);
+  const events: GameFeedbackEvent[] = [];
+
+  target.hp = Math.max(0, target.hp - 1);
+  addXp(state, 1, events, target.gx, target.gz);
+
+  if (target.hp > 0) {
+    events.push(makeEvent(target.gx, target.gz, isTree ? 'Тук!' : 'Дзень!', isTree ? 'wood' : 'stone'));
+    return { state, changed: true, events };
+  }
+
+  // Felled: loot by size
+  const y = RESOURCE_YIELDS[target.size ?? 'medium'];
+  const parts: string[] = [];
+  if (isTree) {
+    if (target.kind === 'tree_palm') {
+      state.resources.tropicalWood += y.items;
+      state.resources.tropicalLeaves += y.items;
+      parts.push(`+${y.items} Троп. деревина`, `+${y.items} Листя`);
+    } else {
+      state.resources.wood += y.items;
+      parts.push(`+${y.items} Деревина`);
+    }
+    state.stats.treesChopped += 1;
+    bump(state, 'chop');
+  } else {
+    state.resources.stone += y.items;
+    parts.push(`+${y.items} Камінь`);
+    if (target.kind === 'rock_gold') {
+      state.coins += 35;
+      parts.push('+35 монет');
+    }
+    state.stats.rocksMined += 1;
+    bump(state, 'mine');
+  }
+  state.coins += y.coins;
+  addXp(state, y.xp, events, target.gx, target.gz);
+  events.unshift(makeEvent(target.gx, target.gz, parts.join(' '), isTree ? 'wood' : 'stone', true));
+
+  const idx = island.entities.findIndex((e) => e.id === target.id);
+  if (idx !== -1) island.entities.splice(idx, 1);
+  for (const s of island.entities) {
+    if (isWorkerStation(s.kind) && Array.isArray(s.workQueue)) {
+      s.workQueue = s.workQueue.filter((id) => id !== target.id);
+      if (s.activeTargetId === target.id) {
+        s.activeTargetId = null;
+        s.harvestStartedAt = null;
+        ensureStationActiveTarget(s, island, now);
+      }
+    }
+  }
+
+  return { state, changed: true, events };
+}
+
 /** Collect all stacked resource piles (1..9 items) from a worker dirt yard into player warehouse */
 export function collectStationStorage(
   prevState: ColonyState,
@@ -1246,8 +1361,6 @@ export function tickWorkers(
   for (const ent of islandPrev.entities) {
     if (!isWorkerStation(ent.kind) || isUnderConstruction(ent)) continue;
     if (isStationFull(ent)) continue;
-    const q = getStationQueue(ent);
-    if (q.length === 0) continue;
     if (!ent.activeTargetId || !ent.harvestStartedAt) {
       needsWork = true;
       break;
@@ -1269,7 +1382,9 @@ export function tickWorkers(
   for (const station of island.entities) {
     if (!isWorkerStation(station.kind) || isUnderConstruction(station)) continue;
     if (isStationFull(station)) continue;
+    const beforeTarget = station.activeTargetId ?? null;
     ensureStationActiveTarget(station, island, now);
+    if ((station.activeTargetId ?? null) !== beforeTarget) changed = true;
     if (!station.activeTargetId || !station.harvestStartedAt) continue;
 
     let safety = 0;

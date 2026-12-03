@@ -4,7 +4,6 @@ import { Modals } from './components/Modals';
 import { AuthScreen } from './components/AuthScreen';
 import { DailyBonusModal } from './components/DailyBonusModal';
 import { LevelUpModal } from './components/LevelUpModal';
-import { QuestBubbles, QuestWindow } from './components/QuestPanel';
 import { RewardFxLayer, spawnRewardsForDelta } from './components/RewardFx';
 import { colonyAudio } from './game/audio';
 import {
@@ -17,7 +16,6 @@ import {
   adminLevelUp,
   adminUnlockAllIslands,
   claimDailyBonus,
-  claimQuest,
   clearStationQueue,
   collectCooking,
   collectStationStorage,
@@ -29,6 +27,7 @@ import {
   isCookReady,
   NO_ENERGY_TOAST,
   refillEnergyWithRubies,
+  chopResource,
   speedUpCooking,
   startCooking,
   hammerConstruction,
@@ -62,13 +61,13 @@ import {
   setActiveSaveSlot,
 } from './game/storage';
 import { getSessionAccount, logout, type StoredAccount } from './game/auth';
-import { getActiveQuests, isQuestComplete } from './game/quests';
 import { RESOURCE_META } from './game/catalog';
 import {
   IslandViewport,
   type FloatingPopup,
   type IslandViewportHandle,
   type QueueBadgeProjection,
+  type ResourceBarProjection,
 } from './game/three/IslandViewport';
 import type {
   ActiveModal,
@@ -108,11 +107,11 @@ export function App() {
   const [growingPlotId, setGrowingPlotId] = useState<string | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const [focusedKitchenId, setFocusedKitchenId] = useState<string | null>(null);
-  const [openQuestId, setOpenQuestId] = useState<string | null>(null);
   const [dailyDay, setDailyDay] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [popups, setPopups] = useState<FloatingPopup[]>([]);
   const [queueBadges, setQueueBadges] = useState<QueueBadgeProjection[]>([]);
+  const [resourceBars, setResourceBars] = useState<ResourceBarProjection[]>([]);
   const [now, setNow] = useState<number>(() => Date.now());
   const [exportingZip, setExportingZip] = useState(false);
   const [levelUp, setLevelUp] = useState<{ level: number; gained: number } | null>(null);
@@ -179,15 +178,6 @@ export function App() {
       if (res.toast) {
         showToast(res.toast);
       }
-      if (res.changed) {
-        const justDone = getActiveQuests(res.state).find(
-          (q) => isQuestComplete(res.state, q) && prev.quests.baselines[q.id] && !isQuestComplete(prev, q),
-        );
-        if (justDone) {
-          window.setTimeout(() => colonyAudio.play('chest'), 350);
-          showToast(`Завдання «${justDone.title}» виконано! Забери нагороду ліворуч.`);
-        }
-      }
     },
     [showToast],
   );
@@ -213,7 +203,6 @@ export function App() {
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (e.code === 'Escape') {
         if (profileOpen) setProfileOpen(false);
-        else if (openQuestId) setOpenQuestId(null);
         else if (activeModal) setActiveModal(null);
         else if (focusedKitchenId) setFocusedKitchenId(null);
         else if (seedPickerPlotId) setSeedPickerPlotId(null);
@@ -233,7 +222,6 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [
     profileOpen,
-    openQuestId,
     focusedKitchenId,
     activeModal,
     seedPickerPlotId,
@@ -272,7 +260,6 @@ export function App() {
     setSeedPickerPlotId(null);
     setGrowingPlotId(null);
     setFocusedKitchenId(null);
-    setOpenQuestId(null);
     setProfileOpen(false);
     setLevelUp(null);
   }, []);
@@ -470,6 +457,11 @@ export function App() {
         applyEngineResult(plantCrop(cur, task.targetEntityId, task.cropId, t));
       } else if (task.actionKind === 'collect' && task.targetEntityId) {
         applyEngineResult(collectStationStorage(cur, task.targetEntityId, t));
+      } else if (task.actionKind === 'chop' && task.targetEntityId) {
+        const res = chopResource(cur, task.targetEntityId, t);
+        // Out of energy: drop the remaining queued hits instead of failing them one by one
+        if (!res.changed && res.toast === NO_ENERGY_TOAST) viewportRef.current?.clearHeroTasks();
+        applyEngineResult(res);
       }
     },
     [applyEngineResult],
@@ -565,8 +557,23 @@ export function App() {
       }
 
       // Natural Trees & Rocks -> Queue directly for Lumberjack / Stonecutter
+      // Wild trees & rocks: the hero walks over and swings the axe / pickaxe himself.
+      // Every click queues one more hit (up to the hits it has left).
       if (isNaturalResource(ent.kind)) {
-        applyEngineResult(queueResourceForWorker(cur, ent.id, Date.now()));
+        if (isEntityOnLockedCliff(ent)) {
+          showToast('Верхня скеля поки що недоступна — сюди ще немає підйому.');
+          return;
+        }
+        if (!ensureEnergy()) return;
+        const center = getEntityFootprintCenter(ent.gx, ent.gz, ent.kind, ent.rotation ?? 0, ent.size);
+        viewportRef.current?.enqueueHeroTask({
+          id: `chop_${Date.now()}_${Math.random()}`,
+          actionKind: 'chop',
+          targetX: center.x,
+          targetZ: center.z,
+          targetEntityId: ent.id,
+        });
+        colonyAudio.play('click');
         return;
       }
 
@@ -717,7 +724,7 @@ export function App() {
 
   // Requirement #1: When ANY building/worker/crop window is open, ground clicks are blocked!
   const anyFullModalOpen = Boolean(
-    activeModal || seedPickerPlotId || profileOpen || levelUp || openQuestId || dailyDay !== null,
+    activeModal || seedPickerPlotId || profileOpen || levelUp || dailyDay !== null,
   );
   const anyBuildingWindowOpen = Boolean(
     focusedStationId || selectedWorkerStationId || growingPlotId || focusedKitchenId,
@@ -746,6 +753,7 @@ export function App() {
         }
         onPopupsSpawn={handlePopupsSpawn}
         onQueueBadgesChange={setQueueBadges}
+        onResourceBarsChange={setResourceBars}
       />
 
       {phase === 'title' && (
@@ -772,6 +780,7 @@ export function App() {
             toast={toast}
             popups={popups}
             queueBadges={queueBadges}
+            resourceBars={resourceBars}
             exportingZip={exportingZip}
             onSelectTool={handleSelectTool}
             onOpenModal={(m) => {
@@ -816,20 +825,6 @@ export function App() {
             muted={muted}
             onToggleMute={handleToggleMute}
           />
-
-          <QuestBubbles state={gameState} onOpen={setOpenQuestId} />
-
-          {openQuestId && (
-            <QuestWindow
-              state={gameState}
-              questId={openQuestId}
-              onClose={() => setOpenQuestId(null)}
-              onClaim={(id) => {
-                applyEngineResult(claimQuest(stateRef.current, id));
-                setOpenQuestId(null);
-              }}
-            />
-          )}
 
           {dailyDay !== null && !levelUp && (
             <DailyBonusModal
@@ -885,7 +880,6 @@ export function App() {
                     <span>Врожаїв: {gameState.stats.cropsHarvested}</span>
                     <span>Дерев: {gameState.stats.treesChopped}</span>
                     <span>Каменів: {gameState.stats.rocksMined}</span>
-                    <span>Завдань: {gameState.quests.claimed.length}</span>
                     <span>Страв: {gameState.counters.cook ?? 0}</span>
                   </div>
                   <p className="mt-2 text-[10.5px] font-semibold text-[#8a6a3e] leading-snug">

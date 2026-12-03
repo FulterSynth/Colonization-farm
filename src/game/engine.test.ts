@@ -11,12 +11,14 @@ import {
   RESOURCE_META,
   RESOURCE_ORDER,
 } from './catalog';
-import { getActiveQuests, isQuestComplete, QUEST_BY_ID } from './quests';
+import { getActiveQuests } from './quests';
 import { parseColonyState } from './storage';
 import {
   adminCollectAllStations,
   claimDailyBonus,
-  claimQuest,
+  chopResource,
+  RESOURCE_YIELDS,
+  LEVEL_UP_RUBIES,
   collectCooking,
   eatFood,
   getDailyBonusDay,
@@ -56,7 +58,7 @@ import {
   findWalkPath,
 } from './pathfinding';
 
-test('catalog: 4 crops, 4 dishes, kitchen in the market, quests start at the first harvest', () => {
+test('catalog: 4 crops, 4 dishes, kitchen in the market, no quests and no rubies yet', () => {
   assert.deepEqual(
     CROP_LIST.map((c) => c.id),
     ['wheat', 'potato', 'corn', 'pumpkin'],
@@ -74,10 +76,9 @@ test('catalog: 4 crops, 4 dishes, kitchen in the market, quests start at the fir
   const st = createInitialState('Тест');
   assert.equal(st.energy, MAX_ENERGY(1));
   assert.deepEqual(Object.keys(st.resources).sort(), [...RESOURCE_ORDER].sort());
-  const active = getActiveQuests(st).map((q) => q.id);
-  assert.ok(active.includes('q_first_harvest'));
-  assert.ok(active.includes('q_wood'));
-  assert.ok(!active.includes('q_kitchen'), 'kitchen quest waits for level 2');
+  assert.equal(getActiveQuests(st).length, 0, 'quests are switched off until the owner defines them');
+  assert.equal(st.rubies, 0, 'rubies cannot be earned yet');
+  assert.equal(LEVEL_UP_RUBIES, 0);
 });
 
 test('energy: hands-on actions cost energy, it regenerates and food refills it', () => {
@@ -107,7 +108,8 @@ test('energy: hands-on actions cost energy, it regenerates and food refills it',
   assert.equal(ate.state.resources.bread, first.state.resources.bread - 1);
 
   // Rubies refill to the cap
-  const refilled = refillEnergyWithRubies(first.state, t0 + 31_000);
+  // (nobody earns rubies yet, so give some for the test)
+  const refilled = refillEnergyWithRubies({ ...first.state, rubies: 5 }, t0 + 31_000);
   assert.equal(getEnergy(refilled.state, t0 + 31_000), MAX_ENERGY(1));
 });
 
@@ -118,28 +120,56 @@ test('locked crops and buildings wait for their level', () => {
   assert.equal(kitchenTry.changed, false);
 });
 
-test('quests: progress counts after activation and claiming pays out and unlocks the next one', () => {
+test('chopping: each hit costs 1 energy, the last hit fells the tree and drops logs, coins and XP', () => {
   const t0 = Date.now();
-  // plot_1 and plot_2 start already sown with wheat; sow the empty plot_3 too
-  let st = plantCrop(createInitialState('Квест'), 'plot_3', 'wheat', t0).state;
-  assert.equal(claimQuest(st, 'q_first_harvest').changed, false);
-  for (const plot of ['plot_1', 'plot_2', 'plot_3']) {
-    const res = harvestPlot(st, plot, t0 + 31_000);
-    assert.equal(res.changed, true, `harvest ${plot}`);
+  const st0 = createInitialState('Лісоруб');
+  const oak = st0.islands.home.entities.find((e) => e.kind === 'tree_oak' && e.size === 'large')!;
+  assert.equal(oak.hp, 5);
+  let st = st0;
+  for (let hit = 1; hit <= 4; hit += 1) {
+    const res = chopResource(st, oak.id, t0);
+    assert.equal(res.changed, true);
     st = res.state;
+    assert.equal(st.islands.home.entities.find((e) => e.id === oak.id)!.hp, 5 - hit);
   }
-  const quest = getActiveQuests(st).find((q) => q.id === 'q_first_harvest')!;
-  assert.equal(isQuestComplete(st, quest), true);
+  assert.equal(getEnergy(st, t0), getEnergy(st0, t0) - 4);
+  assert.equal(st.resources.wood, st0.resources.wood, 'no logs until it falls');
 
-  const coinsBefore = st.coins;
-  const claimed = claimQuest(st, 'q_first_harvest');
-  assert.equal(claimed.changed, true);
-  assert.equal(claimed.state.coins, coinsBefore + (quest.reward.coins ?? 0));
-  const nextIds = getActiveQuests(claimed.state).map((q) => q.id);
-  assert.ok(nextIds.includes('q_dig'));
-  assert.ok(!nextIds.includes('q_first_harvest'));
-  // The new "dig" quest starts from zero even though nothing was dug before it unlocked
-  assert.equal(isQuestComplete(claimed.state, QUEST_BY_ID.q_dig), false);
+  const felled = chopResource(st, oak.id, t0);
+  assert.equal(felled.changed, true);
+  assert.equal(felled.state.islands.home.entities.some((e) => e.id === oak.id), false);
+  assert.equal(felled.state.resources.wood, st0.resources.wood + RESOURCE_YIELDS.large.items);
+  assert.equal(felled.state.coins, st0.coins + RESOURCE_YIELDS.large.coins);
+  assert.equal(felled.state.stats.treesChopped, st0.stats.treesChopped + 1);
+
+  // Palms give tropical wood + leaves, rocks give stone
+  const palm = st0.islands.home.entities.find((e) => e.kind === 'tree_palm' && e.size === 'small')!;
+  const palmDone = chopResource(st0, palm.id, t0).state;
+  assert.equal(palmDone.resources.tropicalWood, st0.resources.tropicalWood + RESOURCE_YIELDS.small.items);
+  assert.equal(palmDone.resources.tropicalLeaves, st0.resources.tropicalLeaves + RESOURCE_YIELDS.small.items);
+
+  // No energy -> no hit
+  const tired = chopResource({ ...st0, energy: 0, energyUpdatedAt: t0 }, oak.id, t0);
+  assert.equal(tired.changed, false);
+  assert.equal(tired.toast, NO_ENERGY_TOAST);
+});
+
+test('helpers work on their own: an idle lumberjack picks the nearest tree and brings a log every 15 minutes', () => {
+  assert.equal(WORKER_HARVEST_DURATION_MS, 15 * 60 * 1000);
+  const t0 = 2_000_000;
+  let st = createInitialState('Помічник');
+  const first = tickWorkers(st, t0);
+  assert.equal(first.changed, true, 'idle helper gets a target');
+  st = first.state;
+  const lj = st.islands.home.entities.find((e) => e.id === 'starter_lumberjack')!;
+  assert.ok(lj.activeTargetId, 'lumberjack picked a tree');
+  const target = st.islands.home.entities.find((e) => e.id === lj.activeTargetId)!;
+  assert.ok(target.kind.startsWith('tree_'));
+
+  assert.equal(tickWorkers(st, t0 + 60_000).changed, false, 'nothing before 15 minutes');
+  st = tickWorkers(st, t0 + WORKER_HARVEST_DURATION_MS).state;
+  const after = st.islands.home.entities.find((e) => e.id === 'starter_lumberjack')!;
+  assert.equal(getStationStoredItems(after).length, 1);
 });
 
 test('kitchen: build, cook bread from wheat, collect it after the timer', () => {
@@ -183,7 +213,7 @@ test('daily gift: once per day, streak grows on consecutive days and resets afte
 test('saves from before accounts (version 8 and 9) still load and get the new fields', () => {
   const old = createInitialState('Старий') as unknown as Record<string, unknown>;
   for (const version of [8, 9]) {
-    const legacy: Record<string, unknown> = { ...old, version, coins: 777 };
+    const legacy: Record<string, unknown> = { ...old, version, coins: 777, rubies: 42 };
     delete legacy.energy;
     delete legacy.counters;
     delete legacy.quests;
@@ -192,7 +222,7 @@ test('saves from before accounts (version 8 and 9) still load and get the new fi
     assert.ok(parsed, `version ${version} parses`);
     assert.equal(parsed!.coins, 777);
     assert.equal(parsed!.energy, MAX_ENERGY(parsed!.level));
-    assert.ok(getActiveQuests(parsed!).length > 0);
+    assert.equal(parsed!.rubies, 0, 'older saves get their rubies reset');
   }
 });
 
@@ -312,7 +342,7 @@ test('stonecutter stacks stone into 3x3 piles and collects cleanly', () => {
 
   const t0 = 5_000_000;
   st = queueResourceForWorker(st, rock.id, t0, 'starter_stonecutter').state;
-  const rush = speedUpWorker(st, 'starter_stonecutter', t0 + 1000);
+  const rush = speedUpWorker({ ...st, rubies: 1 }, 'starter_stonecutter', t0 + 1000);
   assert.equal(rush.changed, true);
   st = rush.state;
 

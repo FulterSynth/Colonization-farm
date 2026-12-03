@@ -1,7 +1,9 @@
 import {
+  Axe,
   Clock,
   Crown,
   Package,
+  Pickaxe,
   RotateCw,
   Shield,
   Sparkles,
@@ -37,8 +39,13 @@ import {
   isStationFull,
   STATION_MAX_CAPACITY,
   STATION_MAX_PILES,
+  WORKER_HARVEST_DURATION_MS,
 } from '../game/engine';
-import type { FloatingPopup, QueueBadgeProjection } from '../game/three/IslandViewport';
+import type {
+  FloatingPopup,
+  QueueBadgeProjection,
+  ResourceBarProjection,
+} from '../game/three/IslandViewport';
 import type {
   ActiveModal,
   ActiveToolMode,
@@ -78,6 +85,14 @@ const POPUP_TONE_COLOR: Record<string, string> = {
   warn: '#ff9a7a',
 };
 
+const RESOURCE_NAMES: Partial<Record<EntityKind, string>> = {
+  tree_palm: 'Пальма',
+  tree_oak: 'Дуб',
+  tree_pine: 'Сосна',
+  rock_boulder: 'Камінь',
+  rock_gold: 'Золота брила',
+};
+
 interface GameHudProps {
   state: ColonyState;
   now: number;
@@ -91,6 +106,7 @@ interface GameHudProps {
   toast: string | null;
   popups: FloatingPopup[];
   queueBadges: QueueBadgeProjection[];
+  resourceBars: ResourceBarProjection[];
   exportingZip: boolean;
   onSelectTool: (tool: ActiveToolMode) => void;
   onOpenModal: (modal: ActiveModal) => void;
@@ -129,6 +145,7 @@ export function GameHud({
   toast,
   popups,
   queueBadges,
+  resourceBars,
   exportingZip,
   onSelectTool,
   onOpenModal,
@@ -164,6 +181,9 @@ export function GameHud({
   const xpNeed = XP_PER_LEVEL(state.level);
   const xpPct = Math.min(100, Math.round((shownXp / xpNeed) * 100));
   const island = state.islands[state.activeIsland];
+  // Rubies can't be earned yet, so ruby rush buttons stay hidden until the player has some
+  const canRush = state.rubies > 0;
+  const workerMinutes = Math.round(WORKER_HARVEST_DURATION_MS / 60000);
 
   const focusedStation = focusedStationId
     ? island.entities.find((e) => e.id === focusedStationId) ?? null
@@ -237,6 +257,47 @@ export function GameHud({
           </div>
         </div>
       ))}
+
+      {/* Hit-point pips over trees and rocks: one pip per remaining hit, queued hits blink */}
+      {resourceBars.map((b) => {
+        const ent = island.entities.find((e) => e.id === b.entityId);
+        const name = ent ? RESOURCE_NAMES[ent.kind] : undefined;
+        const firstQueued = Math.max(0, b.hp - b.pending);
+        const wide = b.maxHp <= 2;
+        const ToolIcon = b.kind === 'tree' ? Axe : Pickaxe;
+        return (
+          <div
+            key={b.entityId}
+            style={{ left: b.screenX, top: b.screenY }}
+            className="fixed -translate-x-1/2 -translate-y-full flex flex-col items-center gap-1 pointer-events-none"
+          >
+            {b.hovered && b.pending === 0 && name && (
+              <span className="toon-text-xs text-[11px] sm:text-xs leading-none whitespace-nowrap">
+                {name}
+              </span>
+            )}
+            <div className={`res-hp ${b.pending > 0 ? 'res-hp-busy' : ''}`}>
+              <span className="res-hp-icon">
+                <ToolIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4" strokeWidth={3} />
+              </span>
+              {Array.from({ length: b.maxHp }, (_, i) => {
+                const alive = i < b.hp;
+                const queued = alive && i >= firstQueued;
+                const active = queued && i === b.hp - 1 && b.progress > 0;
+                const fill = !alive ? 0 : active ? Math.max(0, 1 - b.progress) : 1;
+                return (
+                  <span
+                    key={i}
+                    className={`res-hp-pip ${wide ? 'res-hp-pip-wide' : ''} ${queued ? 'res-hp-pip-queued' : ''}`}
+                  >
+                    <span className="res-hp-pip-fill" style={{ width: `${fill * 100}%` }} />
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
 
       {/* ========================================================================
           TOP BAR — big level star + nameplate, chunky currency counters
@@ -598,33 +659,41 @@ export function GameHud({
                 </button>
               ) : (
                 <div className="flex-1 text-[11px] font-bold text-[#6e4a22] leading-snug">
-                  Натискайте на{' '}
+                  {focusedStation.kind === 'lumberjack_hut' ? 'Лісоруб' : 'Каменяр'} сам іде до
+                  найближчих{' '}
                   <span className="font-black text-[#3a1f09]">
-                    {focusedStation.kind === 'lumberjack_hut' ? 'дерева' : 'каміння'}
+                    {focusedStation.kind === 'lumberjack_hut' ? 'дерев' : 'каменів'}
                   </span>
-                  , щоб додати в чергу.
+                  . Клацніть потрібне, щоб додати в чергу.
                 </div>
               )}
 
-              {!focusedFull && focusedRemainingMs > 0 && (
-                <button
-                  type="button"
-                  onClick={() => onSpeedUpWorker(focusedStation.id)}
-                  className="jelly jelly-pink px-3.5 py-2 text-xs sm:text-sm"
-                >
-                  <Clock className="w-3.5 h-3.5" />
-                  <span className="tabular-nums">{formatDurationMmSs(focusedRemainingMs)}</span>
-                  <span className="flex items-center gap-0.5 pl-1 border-l border-white/40">
-                    <RubyIcon className="w-3.5 h-3.5" />1
+              {!focusedFull && focusedRemainingMs > 0 &&
+                (canRush ? (
+                  <button
+                    type="button"
+                    onClick={() => onSpeedUpWorker(focusedStation.id)}
+                    className="jelly jelly-pink px-3.5 py-2 text-xs sm:text-sm"
+                  >
+                    <Clock className="w-3.5 h-3.5" />
+                    <span className="tabular-nums">{formatDurationMmSs(focusedRemainingMs)}</span>
+                    <span className="flex items-center gap-0.5 pl-1 border-l border-white/40">
+                      <RubyIcon className="w-3.5 h-3.5" />1
+                    </span>
+                  </button>
+                ) : (
+                  <span className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#f3e2bd] border-2 border-[#c9a66b] text-xs sm:text-sm font-black text-[#4a2a0c]">
+                    <Clock className="w-3.5 h-3.5 text-[#c26d13]" />
+                    <span className="tabular-nums">{formatDurationMmSs(focusedRemainingMs)}</span>
                   </span>
-                </button>
-              )}
+                ))}
             </div>
 
             {/* Queue Footer Row */}
             <div className="mt-2 pt-2 border-t border-[#d4b681] flex items-center justify-between gap-2 text-[11px] font-bold text-[#6e4a22]">
               <span>
-                У черзі: <strong className="text-[#3b210d]">{focusedQueue.length}</strong> · 1 ресурс = 3 хв
+                У черзі: <strong className="text-[#3b210d]">{focusedQueue.length}</strong> · 1{' '}
+                {focusedStation.kind === 'lumberjack_hut' ? 'колода' : 'камінь'} = {workerMinutes} хв
               </span>
               {focusedQueue.length > 0 && (
                 <button
@@ -688,17 +757,21 @@ export function GameHud({
                     {formatDurationMmSs(workerRemainingMs)}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onSpeedUpWorker(selectedWorkerStation.id)}
-                  className="jelly jelly-pink px-3.5 py-1.5 text-sm"
-                >
-                  <RubyIcon className="w-3.5 h-3.5" />1
-                </button>
+                {canRush && (
+                  <button
+                    type="button"
+                    onClick={() => onSpeedUpWorker(selectedWorkerStation.id)}
+                    className="jelly jelly-pink px-3.5 py-1.5 text-sm"
+                  >
+                    <RubyIcon className="w-3.5 h-3.5" />1
+                  </button>
+                )}
               </div>
             ) : (
               <p className="mt-1.5 text-xs font-bold text-[#6e4a22]">
-                Вільний. Натисніть на ділянку, щоб призначити чергу видобутку!
+                {selectedWorkerStation.kind === 'lumberjack_hut'
+                  ? 'Поруч немає дерев, тож лісоруб відпочиває.'
+                  : 'Поруч немає каменів, тож каменяр відпочиває.'}
               </p>
             )}
           </div>
@@ -746,14 +819,16 @@ export function GameHud({
                   ),
                 )}
               </span>
-              <button
-                type="button"
-                onClick={() => onSpeedUpCrop(growingPlot.id)}
-                className="jelly jelly-pink px-3.5 py-1.5 text-xs sm:text-sm"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                Прискорити (1 <RubyIcon className="w-3.5 h-3.5 inline" />)
-              </button>
+              {canRush && (
+                <button
+                  type="button"
+                  onClick={() => onSpeedUpCrop(growingPlot.id)}
+                  className="jelly jelly-pink px-3.5 py-1.5 text-xs sm:text-sm"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Прискорити (1 <RubyIcon className="w-3.5 h-3.5 inline" />)
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -824,7 +899,7 @@ export function GameHud({
                       >
                         Забрати
                       </button>
-                    ) : (
+                    ) : canRush ? (
                       <button
                         type="button"
                         onClick={() => onSpeedUpCooking(kitchen.id)}
@@ -832,7 +907,7 @@ export function GameHud({
                       >
                         <Sparkles className="w-3.5 h-3.5" />1 <RubyIcon className="w-3.5 h-3.5 inline" />
                       </button>
-                    )}
+                    ) : null}
                   </div>
                 );
               })()

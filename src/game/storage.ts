@@ -6,7 +6,7 @@ import type { ColonyState, CropId, EntityKind, FoodId, StationStoredItem } from 
 /** Pre-accounts save (one per browser). Adopted by the first account registered in this browser. */
 export const LEGACY_STORAGE_KEY = 'ostriv_kolonistiv_vizor_v9';
 const SAVE_PREFIX = 'ostriv_kolonistiv_save_';
-const SAVE_VERSION = 10;
+const SAVE_VERSION = 11;
 
 /** Every account keeps its own island; the active slot is chosen after login. */
 let activeSaveKey: string | null = null;
@@ -52,7 +52,7 @@ function num(v: unknown, fallback: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
 }
 
-/** Parses and repairs a saved game. Accepts saves from versions 8–10. */
+/** Parses and repairs a saved game. Accepts saves from versions 8–11. */
 export function parseColonyState(raw: string | null): ColonyState | null {
   try {
     if (!raw) return null;
@@ -142,6 +142,8 @@ export function parseColonyState(raw: string | null): ColonyState | null {
       level,
       energy: Math.max(0, num(parsed.energy, MAX_ENERGY(level))),
       energyUpdatedAt: num(parsed.energyUpdatedAt, Date.now()),
+      // v11: rubies can't be earned yet, so older saves are reset to zero once
+      rubies: parsed.version < 11 ? 0 : Math.max(0, Math.floor(num(parsed.rubies, 0))),
       counters,
       quests,
       daily: {

@@ -191,7 +191,7 @@ export const BUILDINGS: BuildingDef[] = [
     kind: 'lumberjack_hut',
     name: 'Станція лісоруба',
     description:
-      'Земляна ділянка лісоруба (3×3): складає деревину та тропічну деревину у 3 купки по 3 шт., а коли заповнено — відпочиває на шезлонгу.',
+      'Земляна ділянка лісоруба (3×3): сам рубає найближчі дерева й раз на 15 хв приносить колоду. Складає 3 купки по 3 шт., а коли заповнено, відпочиває на шезлонгу.',
     category: 'worker',
     sizeW: 3,
     sizeD: 3,
@@ -209,7 +209,7 @@ export const BUILDINGS: BuildingDef[] = [
     kind: 'stonecutter_camp',
     name: 'Станція каменяра',
     description:
-      'Земляна ділянка каменяра (3×3): носить камінь і складає у 3 купки по 3 шт., а після 3/3 відпочиває на шезлонгу.',
+      'Земляна ділянка каменяра (3×3): сам б’є найближчі камені й раз на 15 хв приносить камінь. Складає 3 купки по 3 шт., а після 3/3 відпочиває на шезлонгу.',
     category: 'worker',
     sizeW: 3,
     sizeD: 3,
@@ -274,7 +274,7 @@ export const ISLANDS: Record<IslandId, IslandDef> = {
     unlockCostWood: 0,
     unlockCostStone: 0,
     waterHex: '#1581bf',
-    grassHex: '#5bc42f',
+    grassHex: '#72b83a',
     sandHex: '#e8d084',
   },
   treasure: {

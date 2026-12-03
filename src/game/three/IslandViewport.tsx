@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { createToonPost } from './toonPost';
 import { getEffectiveFootprint, ISLANDS } from '../catalog';
 import {
   canPlaceAt,
@@ -76,6 +77,21 @@ export interface QueueBadgeProjection {
   screenY: number;
 }
 
+/** Hit-points bar over a tree / rock that is damaged, being chopped or hovered */
+export interface ResourceBarProjection {
+  entityId: string;
+  kind: 'tree' | 'rock';
+  hp: number;
+  maxHp: number;
+  /** hits the hero still has queued on it (including the one in progress) */
+  pending: number;
+  /** 0..1 progress of the swing in progress, 0 if none */
+  progress: number;
+  hovered: boolean;
+  screenX: number;
+  screenY: number;
+}
+
 export interface IslandViewportHandle {
   resetCamera: () => void;
   triggerFeedbackBurst: (events: GameFeedbackEvent[]) => void;
@@ -106,6 +122,7 @@ interface IslandViewportProps {
   onLockedCliffClick: () => void;
   onPopupsSpawn?: (popups: FloatingPopup[]) => void;
   onQueueBadgesChange?: (badges: QueueBadgeProjection[]) => void;
+  onResourceBarsChange?: (bars: ResourceBarProjection[]) => void;
 }
 
 const _vec3 = new THREE.Vector3();
@@ -116,6 +133,8 @@ const _color = new THREE.Color();
 
 // True Vizor isometric elevation angle (~35.26 deg) framed cleanly for the expanded island
 const ISO_ELEVATION = Math.atan(Math.SQRT1_2);
+/** How long one axe / pickaxe hit takes the hero */
+const HERO_CHOP_SECONDS = 1.2;
 const ISO_DISTANCE = 62;
 const FRUSTUM_SIZE = 29.8;
 
@@ -161,9 +180,9 @@ function buildSculptedTerrainGeometry(grassHex: string, sandHex: string): THREE.
   const colors = new Float32Array(pos.count * 3);
   const biomeWeights = new Float32Array(pos.count * 3);
 
-  const grassBase = new THREE.Color(grassHex).lerp(new THREE.Color('#47a824'), 0.28);
-  const grassPlateau = new THREE.Color('#2c7d1a');
-  const grassSun = new THREE.Color('#8ee036');
+  const grassBase = new THREE.Color(grassHex).lerp(new THREE.Color('#5f9c2c'), 0.28);
+  const grassPlateau = new THREE.Color('#457f24');
+  const grassSun = new THREE.Color('#aed24c');
   const sandWarm = new THREE.Color(sandHex).lerp(new THREE.Color('#e8ca74'), 0.35);
   const sandWet = new THREE.Color('#9c7b40');
   const cliffRockLight = new THREE.Color('#7d8379');
@@ -345,6 +364,7 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
       onLockedCliffClick,
       onPopupsSpawn,
       onQueueBadgesChange,
+      onResourceBarsChange,
     },
     ref,
   ) {
@@ -378,6 +398,7 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
       onLockedCliffClick,
       onPopupsSpawn,
       onQueueBadgesChange,
+      onResourceBarsChange,
     });
     callbacksRef.current = {
       onRotateBuild,
@@ -389,6 +410,7 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
       onLockedCliffClick,
       onPopupsSpawn,
       onQueueBadgesChange,
+      onResourceBarsChange,
     };
 
     const apiRef = useRef<{
@@ -458,6 +480,8 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
       renderer.shadowMap.type = isMobileDevice ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
       container.innerHTML = '';
       container.appendChild(renderer.domElement);
+      // Ink outlines + warm grade give every model one hand-painted look
+      const toonPost = createToonPost(renderer, { multisample: !isSoftwareGl });
 
       const scene = new THREE.Scene();
       const initialIslandDef = ISLANDS[stateRef.current.activeIsland];
@@ -990,6 +1014,18 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
       }
 
       function enqueueHeroTask(task: HeroQueuedTask): void {
+        if (task.actionKind === 'chop' && task.targetEntityId) {
+          const st = stateRef.current;
+          const ent = st.islands[st.activeIsland].entities.find((e) => e.id === task.targetEntityId);
+          if (!ent) return;
+          const queued =
+            (heroActiveTask?.targetEntityId === ent.id ? 1 : 0) +
+            heroTaskQueue.filter((q) => q.targetEntityId === ent.id).length;
+          if (queued >= ent.hp) return;
+          heroTaskQueue.push(task);
+          if (!heroActiveTask) startNextHeroTask();
+          return;
+        }
         // Avoid duplicate queueing for the exact same entity or build tile
         const already =
           (heroActiveTask &&
@@ -1520,6 +1556,72 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
         if (sig !== lastBadgesSig) {
           lastBadgesSig = sig;
           cb(badges);
+        }
+      }
+
+      /** Hit-point bars over trees/rocks: damaged ones, ones the hero is chopping, and the hovered one */
+      let lastBarsSig = '';
+      function projectResourceBars(): void {
+        const cb = callbacksRef.current.onResourceBarsChange;
+        if (!cb) return;
+        const st = stateRef.current;
+        const island = st.islands[st.activeIsland];
+        const pending = new Map<string, number>();
+        const addPending = (t: HeroQueuedTask | null) => {
+          if (t && t.actionKind === 'chop' && t.targetEntityId) {
+            pending.set(t.targetEntityId, (pending.get(t.targetEntityId) ?? 0) + 1);
+          }
+        };
+        addPending(heroActiveTask);
+        heroTaskQueue.forEach(addPending);
+        const activeChopId =
+          heroActiveTask?.actionKind === 'chop' && heroActionPhase === 'acting'
+            ? heroActiveTask.targetEntityId
+            : null;
+
+        const bars: ResourceBarProjection[] = [];
+        if (phaseRef.current === 'playing') {
+          const rect = renderer.domElement.getBoundingClientRect();
+          for (const ent of island.entities) {
+            const isTree = ent.kind.startsWith('tree_');
+            if (!isTree && !ent.kind.startsWith('rock_')) continue;
+            const hovered = ent.id === hoveredEntityId;
+            const p = pending.get(ent.id) ?? 0;
+            if (!hovered && p === 0 && ent.hp >= ent.maxHp) continue;
+            const [wx, wz] = entityWorldCenter(ent.gx, ent.gz, ent.kind, ent.rotation ?? 0, ent.size);
+            const hOffset = isTree
+              ? ent.size === 'small'
+                ? 2.0
+                : ent.size === 'large'
+                  ? 3.9
+                  : 3.0
+              : ent.size === 'small'
+                ? 1.0
+                : ent.size === 'large'
+                  ? 2.2
+                  : 1.6;
+            _vec3.set(wx, getTerrainHeight(wx, wz) + hOffset, wz);
+            _vec3.project(camera);
+            if (_vec3.z < -1 || _vec3.z > 1) continue;
+            bars.push({
+              entityId: ent.id,
+              kind: isTree ? 'tree' : 'rock',
+              hp: ent.hp,
+              maxHp: ent.maxHp,
+              pending: p,
+              progress: ent.id === activeChopId ? Math.min(1, heroActionTimer / HERO_CHOP_SECONDS) : 0,
+              hovered,
+              screenX: Math.round(((_vec3.x + 1) / 2) * rect.width),
+              screenY: Math.round(((-_vec3.y + 1) / 2) * rect.height),
+            });
+          }
+        }
+        const sig = bars
+          .map((b) => `${b.entityId}:${b.hp}:${b.pending}:${Math.round(b.progress * 20)}:${b.hovered ? 1 : 0}:${b.screenX}:${b.screenY}`)
+          .join('|');
+        if (sig !== lastBarsSig) {
+          lastBarsSig = sig;
+          cb(bars);
         }
       }
 
@@ -2292,7 +2394,8 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
         camera.bottom = -FRUSTUM_SIZE / 2;
         camera.updateProjectionMatrix();
         renderer.setSize(w, h);
-        renderer.render(scene, camera);
+        toonPost.setSize(w, h);
+        toonPost.render(scene, camera);
       };
       const resizeObserver = new ResizeObserver(onResize);
       resizeObserver.observe(container);
@@ -2412,9 +2515,10 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
         }
 
         badgeRefreshAcc += dt;
-        if (badgeRefreshAcc >= 0.12) {
+        if (badgeRefreshAcc >= 0.08) {
           badgeRefreshAcc = 0;
           projectQueueBadges();
+          projectResourceBars();
         }
 
         const horiz = Math.cos(ISO_ELEVATION) * ISO_DISTANCE;
@@ -2502,6 +2606,8 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
         const heroRightArm = heroMesh.getObjectByName('toolArm');
         const heroShovel = heroMesh.getObjectByName('heroShovel');
         const heroHammer = heroMesh.getObjectByName('heroHammer');
+        const heroAxe = heroMesh.getObjectByName('heroAxe');
+        const heroPick = heroMesh.getObjectByName('heroPick');
 
         if (heroActiveTask && heroActionPhase === 'acting') {
           // Face exact action spot and swing Shovel (dig/plant/harvest) or Hammer (build/hammer)!
@@ -2519,13 +2625,32 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
             heroActiveTask.actionKind === 'hammer' ||
             heroActiveTask.actionKind === 'build' ||
             heroActiveTask.actionKind === 'place_stored';
+          const isChop = heroActiveTask.actionKind === 'chop';
+          const chopsRock = isChop && /^rock_/.test(
+            stateRef.current.islands[stateRef.current.activeIsland].entities.find(
+              (e) => e.id === heroActiveTask!.targetEntityId,
+            )?.kind ?? '',
+          );
           if (heroShovel) heroShovel.visible = useShovel;
           if (heroHammer) heroHammer.visible = useHammer;
+          if (heroAxe) heroAxe.visible = isChop && !chopsRock;
+          if (heroPick) heroPick.visible = isChop && chopsRock;
 
+          const prevTimer = heroActionTimer;
           heroActionTimer += simDt;
-          const actDur = 0.34;
+          const actDur = isChop ? HERO_CHOP_SECONDS : 0.34;
           const tAct = Math.min(1, heroActionTimer / actDur);
-          const swing = Math.sin(tAct * Math.PI * 2);
+          // chopping = two big swings, each landing with chips flying and the target shaking
+          const swing = Math.sin(tAct * Math.PI * 2 * (isChop ? 2 : 1));
+          if (isChop && heroActiveTask.targetEntityId) {
+            for (const impact of [0.25, 0.75]) {
+              if (prevTimer < impact * actDur && heroActionTimer >= impact * actDur) {
+                spawnParticles(heroActiveTask.targetX, heroActiveTask.targetZ, chopsRock ? 0xb4bcc2 : 0xc98d4b, 7);
+                const rec = entityMeshMap.get(heroActiveTask.targetEntityId);
+                if (rec) rec.wobble = Math.max(rec.wobble, 0.55);
+              }
+            }
+          }
           if (heroBody) heroBody.position.y = Math.abs(swing) * 0.05;
           if (heroUpper) heroUpper.rotation.x = Math.max(0, swing) * 0.34;
           if (heroRightArm) heroRightArm.rotation.x = -0.8 + swing * 1.1;
@@ -2537,6 +2662,8 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
             const finishedTask = heroActiveTask;
             if (heroShovel) heroShovel.visible = false;
             if (heroHammer) heroHammer.visible = false;
+            if (heroAxe) heroAxe.visible = false;
+            if (heroPick) heroPick.visible = false;
             if (heroUpper) heroUpper.rotation.x = 0;
 
             spawnParticles(
@@ -2560,6 +2687,8 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
         } else if (heroWaypoints.length > 0) {
           if (heroShovel) heroShovel.visible = false;
           if (heroHammer) heroHammer.visible = false;
+          if (heroAxe) heroAxe.visible = false;
+          if (heroPick) heroPick.visible = false;
           if (heroUpper) heroUpper.rotation.x = 0.06;
 
           let remainingStep = 6.2 * simDt;
@@ -2938,7 +3067,7 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
           particleMesh.instanceMatrix.needsUpdate = true;
         }
 
-        renderer.render(scene, camera);
+        toonPost.render(scene, camera);
 
         if (isSoftwareGl) {
           afterDraw(tick);
@@ -2988,6 +3117,7 @@ export const IslandViewport = forwardRef<IslandViewportHandle, IslandViewportPro
         particleGeo.dispose();
         particleMat.dispose();
         cliffStoneAltMat.dispose();
+        toonPost.dispose();
         renderer.dispose();
       };
     }, []);

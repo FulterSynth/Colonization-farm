@@ -99,28 +99,28 @@ export function createSharedMaterials(
 ): SharedMaterials {
   const foliagePalm = new THREE.MeshStandardMaterial({
     map: tex.foliageMap,
-    color: 0x389c22,
+    color: 0x429a28,
     roughness: 0.6,
     metalness: 0.01,
     side: THREE.DoubleSide,
   });
   const foliagePine = new THREE.MeshStandardMaterial({
     map: tex.foliageMap,
-    color: 0x246e26,
+    color: 0x2f6f2b,
     roughness: 0.7,
     metalness: 0.01,
     side: THREE.DoubleSide,
   });
   const foliageBright = new THREE.MeshStandardMaterial({
     map: tex.foliageMap,
-    color: 0x67cf2a,
+    color: 0x7cc436,
     roughness: 0.56,
     metalness: 0.01,
     side: THREE.DoubleSide,
   });
   const foliageYellow = new THREE.MeshStandardMaterial({
     map: tex.foliageMap,
-    color: 0xaad932,
+    color: 0xb9d23f,
     roughness: 0.56,
     metalness: 0.01,
     side: THREE.DoubleSide,
@@ -780,6 +780,34 @@ export function buildColonistMesh(
     hCap.position.set(0, -0.16, 0.62);
     hammerGroup.add(hHandle, hHead, hCap);
     armPivot.add(hammerGroup);
+
+    // Hero axe (chopping trees)
+    const axeGroup = new THREE.Group();
+    axeGroup.name = 'heroAxe';
+    axeGroup.visible = false;
+    const aHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.7, 8), mats.woodLight);
+    aHandle.position.set(0, -0.24, 0.32);
+    aHandle.rotation.x = Math.PI / 2 - 0.22;
+    const aHead = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.16), mats.stone);
+    aHead.position.set(0, -0.08, 0.6);
+    const aEdge = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.28, 0.05), mats.clothWhite);
+    aEdge.position.set(0, -0.06, 0.69);
+    axeGroup.add(aHandle, aHead, aEdge);
+    armPivot.add(axeGroup);
+
+    // Hero pickaxe (breaking rocks)
+    const pickGroup = new THREE.Group();
+    pickGroup.name = 'heroPick';
+    pickGroup.visible = false;
+    const pHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.7, 8), mats.woodLight);
+    pHandle.position.set(0, -0.24, 0.32);
+    pHandle.rotation.x = Math.PI / 2 - 0.22;
+    const pHead = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.035, 6, 12, Math.PI * 0.9), mats.stoneDark);
+    pHead.rotation.y = Math.PI / 2;
+    pHead.rotation.x = Math.PI;
+    pHead.position.set(0, 0.02, 0.6);
+    pickGroup.add(pHandle, pHead);
+    armPivot.add(pickGroup);
   }
 
   upperBody.add(armPivot);

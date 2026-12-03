@@ -593,7 +593,7 @@ export function Modals({
                     >
                       <TrendingUp className="w-5 h-5 text-[#c7265e] shrink-0" />
                       <div>
-                        <div>+1 Рівень (+50 монет, +2 рубіни)</div>
+                        <div>+1 Рівень (+50 монет)</div>
                         <div className="text-[10px] font-bold text-[#754f27]">
                           Поточний рівень: {state.level}
                         </div>
