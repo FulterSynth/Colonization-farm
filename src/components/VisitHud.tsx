@@ -1,7 +1,7 @@
 import { Home } from 'lucide-react';
 import { NEIGHBOUR_HELPS_PER_DAY } from '../game/engine';
 import type { ColonyState } from '../game/types';
-import type { FloatingPopup } from '../game/three/IslandViewport';
+import type { FloatingPopup } from '../game/iso/IsoViewport';
 import { POPUP_TONE_COLOR } from './GameHud';
 import { CoinIcon, GoldenLevelStarIcon, NeighboursIcon } from './HudIcons';
 

@@ -870,7 +870,7 @@ export function clearStationQueue(prevState: ColonyState, stationId: string, now
  * - Palm tree -> Tropical Wood (+1 Tropical Leaves bonus)
  * - Oak / Pine tree -> Wood
  * - Boulder / Gold rock -> Stone (+35 coins on gold depletion)
- * - When piles reach 9/9 (3/3 piles full), worker stops and relaxes on the 3D beach lounger!
+ * - When piles reach 9/9 (3/3 piles full), worker stops and relaxes on the beach lounger!
  */
 function completeStationHarvestCycle(
   state: ColonyState,

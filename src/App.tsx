@@ -85,7 +85,7 @@ import {
   type IslandViewportHandle,
   type QueueBadgeProjection,
   type ResourceBarProjection,
-} from './game/three/IslandViewport';
+} from './game/iso/IsoViewport';
 import type {
   ActiveModal,
   ActiveToolMode,

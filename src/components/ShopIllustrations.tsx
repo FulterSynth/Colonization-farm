@@ -3,12 +3,10 @@ import {
   getBuildingPreviewUrl,
   getCropPreviewUrl,
   getResourcePreviewUrl,
-} from '../game/three/previewRenderer';
+} from '../game/iso/previews';
 import type { CropId, EntityKind, ResourceKey } from '../game/types';
 
-/**
- * Renders the EXACT live 3D isometric model of every building/yard!
- */
+/** The building or yard, drawn in the same hand-painted isometric style as the island */
 export function BuildingIllustration({
   kind,
   className = 'w-20 h-20',
@@ -31,12 +29,12 @@ export function BuildingIllustration({
     <div
       className={`${className} rounded-xl bg-[#e3d2b0] border border-[#b59461] flex items-center justify-center text-xs font-extrabold text-[#5c3e1b]`}
     >
-      3D
+      ?
     </div>
   );
 }
 
-/** Real 3D isometric preview of the Wheat plot */
+/** A ripe plot of the given crop, in the island's art style */
 export function CropIllustration({
   cropId,
   className = 'w-14 h-14',
@@ -59,12 +57,12 @@ export function CropIllustration({
     <div
       className={`${className} rounded-lg bg-[#e3d2b0] border border-[#b59461] flex items-center justify-center text-[10px] font-extrabold text-[#5c3e1b]`}
     >
-      3D
+      ?
     </div>
   );
 }
 
-/** Real 3D isometric preview of each of the 5 resources (wood, tropicalWood, tropicalLeaves, stone, wheat) */
+/** Item picture for any resource: materials, crops and dishes */
 export function ResourceIllustration({
   resourceKey,
   className = 'w-14 h-14',
@@ -87,7 +85,7 @@ export function ResourceIllustration({
     <div
       className={`${className} rounded-lg bg-[#e3d2b0] border border-[#b59461] flex items-center justify-center text-[10px] font-extrabold text-[#5c3e1b]`}
     >
-      3D
+      ?
     </div>
   );
 }

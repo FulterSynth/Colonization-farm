@@ -42,7 +42,7 @@ import type {
   FloatingPopup,
   QueueBadgeProjection,
   ResourceBarProjection,
-} from '../game/three/IslandViewport';
+} from '../game/iso/IsoViewport';
 import type {
   ActiveModal,
   ActiveToolMode,
@@ -514,7 +514,7 @@ export function GameHud({
 
       {/* ========================================================================
           VIZOR WORKER YARD BUILDING WINDOW (3x3 Stacked Piles + Lounger Status + Queue)
-          While open, ground clicks on the 3D island are strictly blocked!
+          While open, ground clicks on the island are strictly blocked!
          ======================================================================== */}
       {focusedStation && (
         <div
@@ -692,7 +692,7 @@ export function GameHud({
       )}
 
       {/* ========================================================================
-          WORKER TIMER CARD (when clicking directly on the 3D Worker character)
+          WORKER TIMER CARD (when clicking directly on the Worker character)
          ======================================================================== */}
       {!focusedStation && selectedWorkerStation && (
         <div
